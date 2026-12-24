@@ -3,7 +3,6 @@ package config
 import (
 	"fmt"
 	"log/slog"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -32,49 +31,53 @@ type DatabaseConfig struct {
 // Values without an approved default are required and must be supplied by the
 // environment. Semantic and cross-field validation belongs to BE-01-05.
 func LoadDatabase() (DatabaseConfig, error) {
+	return settings(nil).loadDatabase()
+}
+
+func (s settings) loadDatabase() (DatabaseConfig, error) {
 	var cfg DatabaseConfig
 	var err error
 
-	if cfg.Host, err = requiredString("DB_HOST"); err != nil {
+	if cfg.Host, err = s.requiredString("DB_HOST"); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.Port, err = requiredInt("DB_PORT"); err != nil {
+	if cfg.Port, err = s.requiredInt("DB_PORT"); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.Name, err = requiredString("DB_NAME"); err != nil {
+	if cfg.Name, err = s.requiredString("DB_NAME"); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.AuthMode, err = requiredString("DB_AUTH_MODE"); err != nil {
+	if cfg.AuthMode, err = s.requiredString("DB_AUTH_MODE"); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.User, err = requiredString("DB_USER"); err != nil {
+	if cfg.User, err = s.requiredString("DB_USER"); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.Password, err = requiredSecret("DB_PASSWORD"); err != nil {
+	if cfg.Password, err = s.requiredSecret("DB_PASSWORD"); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.Encrypt, err = optionalBool("DB_ENCRYPT", true); err != nil {
+	if cfg.Encrypt, err = s.optionalBool("DB_ENCRYPT", true); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.TrustServerCertificate, err = optionalBool("DB_TRUST_SERVER_CERTIFICATE", false); err != nil {
+	if cfg.TrustServerCertificate, err = s.optionalBool("DB_TRUST_SERVER_CERTIFICATE", false); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.MaxOpenConns, err = requiredInt("DB_MAX_OPEN_CONNS"); err != nil {
+	if cfg.MaxOpenConns, err = s.requiredInt("DB_MAX_OPEN_CONNS"); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.MaxIdleConns, err = requiredInt("DB_MAX_IDLE_CONNS"); err != nil {
+	if cfg.MaxIdleConns, err = s.requiredInt("DB_MAX_IDLE_CONNS"); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.ConnMaxLifetime, err = requiredDuration("DB_CONN_MAX_LIFETIME"); err != nil {
+	if cfg.ConnMaxLifetime, err = s.requiredDuration("DB_CONN_MAX_LIFETIME"); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.ConnMaxIdleTime, err = requiredDuration("DB_CONN_MAX_IDLE_TIME"); err != nil {
+	if cfg.ConnMaxIdleTime, err = s.requiredDuration("DB_CONN_MAX_IDLE_TIME"); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.ConnectTimeout, err = requiredDuration("DB_CONNECT_TIMEOUT"); err != nil {
+	if cfg.ConnectTimeout, err = s.requiredDuration("DB_CONNECT_TIMEOUT"); err != nil {
 		return DatabaseConfig{}, err
 	}
-	if cfg.QueryTimeout, err = requiredDuration("DB_QUERY_TIMEOUT"); err != nil {
+	if cfg.QueryTimeout, err = s.requiredDuration("DB_QUERY_TIMEOUT"); err != nil {
 		return DatabaseConfig{}, err
 	}
 
@@ -97,24 +100,24 @@ func (DatabaseConfig) LogValue() slog.Value {
 	return slog.StringValue("[redacted database configuration]")
 }
 
-func requiredString(name string) (string, error) {
-	value, ok := os.LookupEnv(name)
+func (s settings) requiredString(name string) (string, error) {
+	value, ok := s.lookup(name)
 	if !ok || strings.TrimSpace(value) == "" {
 		return "", fmt.Errorf("%s is required", name)
 	}
 	return strings.TrimSpace(value), nil
 }
 
-func requiredSecret(name string) (string, error) {
-	value, ok := os.LookupEnv(name)
+func (s settings) requiredSecret(name string) (string, error) {
+	value, ok := s.lookup(name)
 	if !ok || value == "" {
 		return "", fmt.Errorf("%s is required", name)
 	}
 	return value, nil
 }
 
-func requiredInt(name string) (int, error) {
-	value, err := requiredString(name)
+func (s settings) requiredInt(name string) (int, error) {
+	value, err := s.requiredString(name)
 	if err != nil {
 		return 0, err
 	}
@@ -125,8 +128,8 @@ func requiredInt(name string) (int, error) {
 	return parsed, nil
 }
 
-func requiredDuration(name string) (time.Duration, error) {
-	value, err := requiredString(name)
+func (s settings) requiredDuration(name string) (time.Duration, error) {
+	value, err := s.requiredString(name)
 	if err != nil {
 		return 0, err
 	}
@@ -137,8 +140,8 @@ func requiredDuration(name string) (time.Duration, error) {
 	return parsed, nil
 }
 
-func optionalBool(name string, defaultValue bool) (bool, error) {
-	value, ok := os.LookupEnv(name)
+func (s settings) optionalBool(name string, defaultValue bool) (bool, error) {
+	value, ok := s.lookup(name)
 	if !ok {
 		return defaultValue, nil
 	}

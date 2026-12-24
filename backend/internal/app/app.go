@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"log/slog"
 
 	"github.com/kuswandi-ti/kfcis-atm/backend/internal/config"
@@ -19,34 +18,16 @@ type App struct {
 // New loads and validates configuration before exposing an application value
 // to the entry point or later lifecycle task.
 func New() (*App, error) {
-	environment, err := config.LoadEnvironment()
+	startup, err := config.LoadStartup()
 	if err != nil {
-		return nil, fmt.Errorf("load application environment: %w", err)
-	}
-
-	logLevel, err := config.LoadLogLevel(environment)
-	if err != nil {
-		return nil, fmt.Errorf("load logging configuration: %w", err)
-	}
-
-	httpAddress, err := config.LoadHTTPAddress()
-	if err != nil {
-		return nil, fmt.Errorf("load HTTP configuration: %w", err)
-	}
-
-	databaseConfig, err := config.LoadDatabase()
-	if err != nil {
-		return nil, fmt.Errorf("load database configuration: %w", err)
-	}
-	if err := databaseConfig.Validate(); err != nil {
-		return nil, fmt.Errorf("validate database configuration: %w", err)
+		return nil, err
 	}
 
 	return &App{
-		environment:    environment,
-		logLevel:       logLevel,
-		httpAddress:    httpAddress,
-		databaseConfig: databaseConfig,
+		environment:    startup.Environment,
+		logLevel:       startup.LogLevel,
+		httpAddress:    startup.HTTPAddress,
+		databaseConfig: startup.Database,
 	}, nil
 }
 
