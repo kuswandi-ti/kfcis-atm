@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,10 @@ func setValidEnvironment(t *testing.T) string {
 	t.Helper()
 	password := strings.Repeat("p", 32)
 	values := map[string]string{
+		"APP_ENV":                     "development",
+		"HTTP_HOST":                   "::1",
+		"HTTP_PORT":                   "8090",
+		"LOG_LEVEL":                   "WARN",
 		"DB_HOST":                     "localhost",
 		"DB_PORT":                     "1433",
 		"DB_NAME":                     "test-database",
@@ -41,6 +46,15 @@ func TestNewWiresLoaderAndValidator(t *testing.T) {
 	if application == nil {
 		t.Fatal("New() returned a nil application")
 	}
+	if application.Environment() != "development" {
+		t.Fatalf("New() environment = %q, want development", application.Environment())
+	}
+	if application.LogLevel() != slog.LevelWarn {
+		t.Fatalf("New() log level = %s, want WARN", application.LogLevel())
+	}
+	if application.HTTPAddress() != "[::1]:8090" {
+		t.Fatalf("New() HTTP address = %q, want [::1]:8090", application.HTTPAddress())
+	}
 
 	cfg := application.DatabaseConfig()
 	if cfg.Host != "localhost" || cfg.Port != 1433 || cfg.AuthMode != "sqlserver" {
@@ -48,6 +62,76 @@ func TestNewWiresLoaderAndValidator(t *testing.T) {
 	}
 	if cfg.ConnMaxLifetime != 30*time.Minute || cfg.QueryTimeout != time.Second {
 		t.Fatalf("application received unparsed duration values: %#v", cfg)
+	}
+}
+
+func TestNewAcceptsProductionEnvironment(t *testing.T) {
+	setValidEnvironment(t)
+	t.Setenv("APP_ENV", "production")
+
+	application, err := New()
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if application.Environment() != "production" {
+		t.Fatalf("New() environment = %q, want production", application.Environment())
+	}
+}
+
+func TestNewRejectsInvalidEnvironment(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{name: "empty", want: "load application environment: APP_ENV is required"},
+		{name: "blank", value: "  ", want: "load application environment: APP_ENV is required"},
+		{name: "unsupported", value: "staging", want: "load application environment: APP_ENV must be development or production"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			setValidEnvironment(t)
+			t.Setenv("APP_ENV", test.value)
+
+			application, err := New()
+			if application != nil || err == nil || err.Error() != test.want {
+				t.Fatalf("New() = (%v, %v), want nil application and error %q", application, err, test.want)
+			}
+		})
+	}
+}
+
+func TestNewRejectsInvalidHTTPPort(t *testing.T) {
+	setValidEnvironment(t)
+	t.Setenv("HTTP_PORT", "65536")
+
+	application, err := New()
+	const want = "load HTTP configuration: HTTP_PORT must be an integer between 1 and 65535"
+	if application != nil || err == nil || err.Error() != want {
+		t.Fatalf("New() = (%v, %v), want nil application and error %q", application, err, want)
+	}
+}
+
+func TestNewRejectsDebugLoggingInProduction(t *testing.T) {
+	setValidEnvironment(t)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("LOG_LEVEL", "DEBUG")
+
+	application, err := New()
+	const want = "load logging configuration: LOG_LEVEL DEBUG is only allowed in development"
+	if application != nil || err == nil || err.Error() != want {
+		t.Fatalf("New() = (%v, %v), want nil application and error %q", application, err, want)
+	}
+}
+
+func TestNewRejectsNonLoopbackHTTPHost(t *testing.T) {
+	setValidEnvironment(t)
+	t.Setenv("HTTP_HOST", "0.0.0.0")
+
+	application, err := New()
+	const want = "load HTTP configuration: HTTP_HOST must be a loopback IP address without a zone"
+	if application != nil || err == nil || err.Error() != want {
+		t.Fatalf("New() = (%v, %v), want nil application and error %q", application, err, want)
 	}
 }
 
