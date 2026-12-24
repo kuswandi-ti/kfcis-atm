@@ -41,7 +41,7 @@ kfcis-atm/
 
 Struktur direktori dan pembagian tanggung jawab mengikuti spesifikasi workspace proyek.
 
-Catatan: README khusus backend dan mobile akan disediakan pada direktori masing-masing sesuai kebutuhan pengembangan komponen.
+Konfigurasi startup dan pengujian Go API dijelaskan di [README backend](backend/README.md).
 
 ## 4. Branch Strategy
 
