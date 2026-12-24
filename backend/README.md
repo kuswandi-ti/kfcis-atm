@@ -2,26 +2,31 @@
 
 ## Environment startup
 
-Isi konfigurasi pada process environment sebelum menjalankan Go API.
-`APP_ENV` wajib diisi secara eksplisit dengan `development` atau
-`production`. Startup gagal jika nilainya kosong atau di luar pilihan tersebut.
+Untuk menjalankan backend secara lokal, salin [`.env.example`](.env.example)
+ke `.env` di direktori `backend`. Isi alamat database, port, nama database,
+dan akun yang disetujui. Jalankan Go API dengan direktori kerja `backend`.
+File `.env` diabaikan Git. Lindungi file dengan hak akses akun yang menjalankan
+backend dan simpan kredensial untuk masing-masing environment secara terpisah.
 
-- **Development**. Pada sesi PowerShell yang menjalankan backend, gunakan
-  `$env:APP_ENV = 'development'` dan sediakan variabel `DB_*` untuk SQL Server
-  Development. Daftar variabel dan contoh nilai tersedia di
-  [configs/database.example.env](configs/database.example.env).
-- **Production**. Sediakan `APP_ENV=production` dan konfigurasi database
-  Production pada environment proses layanan backend. Gunakan pengelolaan
-  secret backend yang disetujui untuk memasok credential Production.
+Untuk berganti mode lokal, ubah `APP_ENV` ke `development` atau `production`
+beserta `DB_*` yang sesuai, lalu jalankan ulang backend. Loader membaca file
+sekali saat startup. Setiap variabel yang sudah disetel pada process environment
+diprioritaskan, termasuk nilai kosong yang kemudian diperiksa oleh validasi.
 
-File contoh berfungsi sebagai referensi untuk mengisi variabel proses.
-Loader membaca process environment. Simpan credential Development dan
-Production secara terpisah dan di luar Git.
+Gunakan satu `KEY=value` per baris. Baris kosong dan baris komentar berawalan
+`#` diabaikan. Tanda kutip tunggal atau ganda mengapit nilai literal, misalnya
+saat kata sandi memuat spasi di awal atau akhir. Komentar ditempatkan di baris
+tersendiri. Gunakan setiap key sekali dalam file.
+
+Untuk deployment Production, sediakan `APP_ENV=production` serta konfigurasi
+layanan melalui process environment dan kredensial melalui mekanisme secret
+yang disetujui. File `.env` bersifat opsional saat seluruh konfigurasi wajib
+sudah disediakan oleh proses.
 
 ## Alamat dan port HTTP
 
-Isi pengaturan berikut di process environment untuk mengganti nilai bawaan
-pada Development atau Production:
+Isi pengaturan berikut di `.env` lokal atau pada process environment untuk
+mengganti nilai bawaan pada Development atau Production.
 
 | Variabel | Default jika tidak disetel | Nilai yang diterima |
 | --- | --- | --- |

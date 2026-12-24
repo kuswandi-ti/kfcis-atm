@@ -2,6 +2,7 @@ package app
 
 import (
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -75,6 +76,61 @@ func TestNewAcceptsProductionEnvironment(t *testing.T) {
 	}
 	if application.Environment() != "production" {
 		t.Fatalf("New() environment = %q, want production", application.Environment())
+	}
+}
+
+func TestNewLoadsLocalEnvWithProcessOverrides(t *testing.T) {
+	t.Chdir(t.TempDir())
+	local := `APP_ENV=development
+HTTP_HOST=::1
+HTTP_PORT=8090
+LOG_LEVEL=DEBUG
+DB_HOST=file-db.example.invalid
+DB_PORT=15433
+DB_NAME=fixture
+DB_AUTH_MODE=sqlserver
+DB_USER=fixture-user
+DB_PASSWORD=' synthetic #= password '
+DB_MAX_OPEN_CONNS=5
+DB_MAX_IDLE_CONNS=2
+DB_CONN_MAX_LIFETIME=30m
+DB_CONN_MAX_IDLE_TIME=5m
+DB_CONNECT_TIMEOUT=5s
+DB_QUERY_TIMEOUT=1s
+`
+	for line := range strings.Lines(local) {
+		key, _, _ := strings.Cut(line, "=")
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("DB_HOST", "process-db.example.invalid")
+	if err := os.WriteFile(".env", []byte(local), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	application, err := New()
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if application.Environment() != "development" || application.LogLevel() != slog.LevelDebug || application.HTTPAddress() != "[::1]:8090" {
+		t.Fatal("New() did not apply the local runtime settings")
+	}
+	database := application.DatabaseConfig()
+	if database.Host != "process-db.example.invalid" || database.Port != 15433 || database.Name != "fixture" {
+		t.Fatal("New() did not use process settings over local database settings")
+	}
+	if database.Password != " synthetic #= password " || !database.Encrypt || database.TrustServerCertificate {
+		t.Fatal("New() did not preserve the local password or apply TLS defaults")
+	}
+	if _, exists := os.LookupEnv("DB_PASSWORD"); exists {
+		t.Fatal("New() exported the local password to the process environment")
+	}
+
+	t.Setenv("DB_HOST", "")
+	if _, err := New(); err == nil || err.Error() != "load database configuration: DB_HOST is required" {
+		t.Fatalf("New() error = %v, want rejection of explicitly empty DB_HOST", err)
 	}
 }
 

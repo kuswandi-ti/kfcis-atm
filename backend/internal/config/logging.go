@@ -3,13 +3,16 @@ package config
 import (
 	"errors"
 	"log/slog"
-	"os"
 	"strings"
 )
 
 // LoadLogLevel reads the minimum log level for the validated environment.
 func LoadLogLevel(environment string) (slog.Level, error) {
-	value, ok := os.LookupEnv("LOG_LEVEL")
+	return settings(nil).loadLogLevel(environment)
+}
+
+func (s settings) loadLogLevel(environment string) (slog.Level, error) {
+	value, ok := s.lookup("LOG_LEVEL")
 	if !ok {
 		return slog.LevelInfo, nil
 	}

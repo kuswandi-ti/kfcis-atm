@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"os"
 	"strconv"
 	"strings"
 )
@@ -16,8 +15,12 @@ const (
 
 // LoadHTTPAddress keeps the Go API origin on loopback for the local tunnel.
 func LoadHTTPAddress() (string, error) {
+	return settings(nil).loadHTTPAddress()
+}
+
+func (s settings) loadHTTPAddress() (string, error) {
 	host := defaultHTTPHost
-	if value, ok := os.LookupEnv("HTTP_HOST"); ok {
+	if value, ok := s.lookup("HTTP_HOST"); ok {
 		address, err := netip.ParseAddr(strings.TrimSpace(value))
 		if err != nil || !address.IsLoopback() || address.Zone() != "" {
 			return "", errors.New("HTTP_HOST must be a loopback IP address without a zone")
@@ -26,7 +29,7 @@ func LoadHTTPAddress() (string, error) {
 	}
 
 	port := defaultHTTPPort
-	if value, ok := os.LookupEnv("HTTP_PORT"); ok {
+	if value, ok := s.lookup("HTTP_PORT"); ok {
 		var err error
 		port, err = strconv.Atoi(strings.TrimSpace(value))
 		if err != nil || port < 1 || port > 65535 {
