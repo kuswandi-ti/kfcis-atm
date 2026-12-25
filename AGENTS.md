@@ -80,7 +80,7 @@ The five approved operational tables are:
 - `dbo.dbCicilan`
 - `dbo.cbJenisTransaksi`
 
-They are strictly read-only for this application. Do not perform `INSERT`, `UPDATE`, `DELETE`, or `MERGE` against them. Do not modify them through stored procedures, triggers, migrations, scripts, jobs, or indirect side effects. Do not add operational tables or relationships without approval.
+Application behavior remains read-only for these tables: do not perform `INSERT`, `UPDATE`, `DELETE`, or `MERGE` against them, and do not modify them through stored procedures, triggers, migrations, scripts, jobs, or indirect side effects. **Owner-approved Development credential exception (2026-12-25):** the SQL Server account used by the Development environment may have `INSERT`, `UPDATE`, `DELETE`, `CONTROL`, and `ALTER` privileges on these five operational tables. This is an environment-account privilege decision, not authorization for application code to write or alter operational data. It does not authorize the same privileges in Production. Record and review effective privileges separately from application behavior. Do not add operational tables or relationships without approval.
 
 ### Internal account/authentication tables
 
@@ -102,9 +102,10 @@ A table's presence in the design does not prove that it exists in a database or 
 - Use parameterized SQL; never concatenate untrusted input into SQL.
 - Use context-aware database operations, handle query errors, close rows, and check `rows.Err()`.
 - Use explicit handling for nullable database values.
-- Apply least-privilege database credentials. Operational-data credentials must not have write or administrative privileges.
+- Apply least-privilege database credentials. The Development account has the narrow owner-approved exception recorded above; Production operational-data credentials remain read-only absent a separate decision.
 - Do not expose SQL Server directly to the Internet. Cloudflare Tunnel forwards to the Go API, not to SQL Server.
 - Do not hardcode credentials or secrets. Use approved environment/secret configuration.
+- Per keputusan Project Owner 2026-12-25, `DB_TRUST_SERVER_CERTIFICATE=true` digunakan pada Development dan Production; konfigurasi Production harus menetapkan variabel ini secara eksplisit.
 - Do not convert database errors into empty or zero-valued business results.
 
 ## 6. Security and Data Protection
