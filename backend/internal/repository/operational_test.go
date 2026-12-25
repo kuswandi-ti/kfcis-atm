@@ -150,7 +150,10 @@ func TestOperationalRepositoriesMapRowsAndBindInputs(t *testing.T) {
 	if err != nil || len(savings) != 1 || savings[0].ID != 7 || savings[0].PrincipalAdded == nil || *savings[0].PrincipalAdded != 100 {
 		t.Fatalf("SavingsTransactionsByNIK() = %#v, %v", savings, err)
 	}
-	assertBoundReadQuery(t, state, "M-1", "[TanggalPosting] IS NOT NULL")
+	assertBoundReadQuery(t, state, "M-1", "[NIK] = @p1")
+	if strings.Contains(state.query, "[TanggalPosting] IS NOT NULL") {
+		t.Fatal("savings query filtered transactions by posting date")
+	}
 
 	loans, err := repository.Loans.ByNIK(ctx, "M-1")
 	if err != nil || len(loans) != 1 || loans[0].Number != 9 || !loans[0].ApprovedFlag || loans[0].TransactionTypeID != nil {
