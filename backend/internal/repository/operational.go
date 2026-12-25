@@ -23,7 +23,7 @@ SELECT [IDKoperasi], [NIK], [Nama], [Tahun], [Bulan], [Tanggal],
        [Ket], [Nomor], [flgTunai], [JenisKaryawan], [ID Barcode], [TanggalPosting],
        [flgTemplate], [IDTab], [ID_Release]
 FROM [dbo].[dbKoperasi]
-WHERE [NIK] = @p1 AND [TanggalPosting] IS NOT NULL;`
+WHERE [NIK] = @p1;`
 
 const loansByNIKQuery = `
 SELECT [NoPinjaman], [NIK], [Nama], [Tanggal], [Tahun], [Bulan], [NilaiPinjaman],
@@ -124,7 +124,7 @@ func (r *MemberRepository) MemberByNIK(ctx context.Context, nik string) (domain.
 	return member, nil
 }
 
-// SavingsTransactionsByNIK retrieves posted savings transaction rows without aggregation.
+// SavingsTransactionsByNIK retrieves all savings transaction rows for a member without aggregation.
 func (r *SavingsRepository) TransactionsByNIK(ctx context.Context, nik string) ([]domain.SavingsTransaction, error) {
 	rows, err := r.db.QueryContext(ctx, savingsByNIKQuery, nik)
 	if err != nil {
