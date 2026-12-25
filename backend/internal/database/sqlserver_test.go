@@ -58,6 +58,19 @@ func TestSQLServerDriverConfig(t *testing.T) {
 	}
 }
 
+func TestSQLServerDriverConfigPreservesTrustServerCertificate(t *testing.T) {
+	cfg := testSQLServerConfig()
+	cfg.TrustServerCertificate = true
+
+	driverConfig, err := sqlServerDriverConfig(cfg)
+	if err != nil {
+		t.Fatalf("sqlServerDriverConfig() error = %v", err)
+	}
+	if !driverConfig.TrustServerCertificate {
+		t.Fatal("driver configuration did not preserve the configured certificate trust setting")
+	}
+}
+
 func TestOpenSQLServerCreatesConfiguredHandle(t *testing.T) {
 	cfg := testSQLServerConfig()
 	cfg.MaxOpenConns = 7
@@ -90,7 +103,6 @@ func TestOpenSQLServerRejectsInvalidSettings(t *testing.T) {
 	}{
 		{"invalid authentication", func(c *config.DatabaseConfig) { c.AuthMode = "invalid-mode" }, "DB_AUTH_MODE must be sqlserver"},
 		{"encryption disabled", func(c *config.DatabaseConfig) { c.Encrypt = false }, "DB_ENCRYPT must be true"},
-		{"certificate validation disabled", func(c *config.DatabaseConfig) { c.TrustServerCertificate = true }, "DB_TRUST_SERVER_CERTIFICATE must be false"},
 		{"invalid DSN host", func(c *config.DatabaseConfig) { c.Host = "fixture/invalid" }, "invalid SQL Server connection settings"},
 	}
 	for _, test := range tests {

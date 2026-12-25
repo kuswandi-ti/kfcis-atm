@@ -32,9 +32,6 @@ func (c DatabaseConfig) Validate() error {
 	if !c.Encrypt {
 		return fmt.Errorf("DB_ENCRYPT must be true")
 	}
-	if c.TrustServerCertificate {
-		return fmt.Errorf("DB_TRUST_SERVER_CERTIFICATE must be false")
-	}
 	if c.MaxOpenConns <= 0 {
 		return fmt.Errorf("DB_MAX_OPEN_CONNS must be greater than zero")
 	}

@@ -26,8 +26,14 @@ func validDatabaseConfig() DatabaseConfig {
 }
 
 func TestDatabaseConfigValidateAcceptsValidConfiguration(t *testing.T) {
-	if err := validDatabaseConfig().Validate(); err != nil {
-		t.Fatalf("Validate() error = %v", err)
+	for _, trustServerCertificate := range []bool{false, true} {
+		t.Run(map[bool]string{false: "validate_certificate", true: "trust_server_certificate"}[trustServerCertificate], func(t *testing.T) {
+			cfg := validDatabaseConfig()
+			cfg.TrustServerCertificate = trustServerCertificate
+			if err := cfg.Validate(); err != nil {
+				t.Fatalf("Validate() error = %v", err)
+			}
+		})
 	}
 }
 
@@ -46,7 +52,6 @@ func TestDatabaseConfigValidateRejectsInvalidConfiguration(t *testing.T) {
 		{name: "missing username", edit: func(c *DatabaseConfig) { c.User = "" }, want: "DB_USER is required"},
 		{name: "missing password", edit: func(c *DatabaseConfig) { c.Password = "" }, want: "DB_PASSWORD is required"},
 		{name: "encryption disabled", edit: func(c *DatabaseConfig) { c.Encrypt = false }, want: "DB_ENCRYPT must be true"},
-		{name: "server certificate trusted", edit: func(c *DatabaseConfig) { c.TrustServerCertificate = true }, want: "DB_TRUST_SERVER_CERTIFICATE must be false"},
 		{name: "zero open connections", edit: func(c *DatabaseConfig) { c.MaxOpenConns = 0 }, want: "DB_MAX_OPEN_CONNS must be greater than zero"},
 		{name: "negative idle connections", edit: func(c *DatabaseConfig) { c.MaxIdleConns = -1 }, want: "DB_MAX_IDLE_CONNS must be between zero and DB_MAX_OPEN_CONNS"},
 		{name: "idle exceeds open", edit: func(c *DatabaseConfig) { c.MaxIdleConns = c.MaxOpenConns + 1 }, want: "DB_MAX_IDLE_CONNS must be between zero and DB_MAX_OPEN_CONNS"},

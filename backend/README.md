@@ -23,6 +23,32 @@ layanan melalui process environment dan kredensial melalui mekanisme secret
 yang disetujui. File `.env` bersifat opsional saat seluruh konfigurasi wajib
 sudah disediakan oleh proses.
 
+### SQL Server TLS
+
+Sesuai keputusan Project Owner tanggal 25 Desember 2026, set
+`DB_TRUST_SERVER_CERTIFICATE=true` untuk environment Development dan
+Production. Pastikan `DB_ENCRYPT=true` tetap aktif. Variabel trust certificate
+memiliki default runtime `false`, sehingga konfigurasi proses Production harus
+menetapkannya secara eksplisit. Nilai pada `.env.example` mengikuti keputusan
+tersebut.
+
+## Izin akun database
+
+Atas keputusan Project Owner tanggal 25 Desember 2026, akun database untuk
+environment Development boleh memiliki izin `INSERT`, `UPDATE`, `DELETE`,
+`CONTROL`, dan `ALTER` pada lima tabel operasional yang tercantum di
+`AGENTS.md`. Metadata permission Development menunjukkan izin efektif tersebut
+pada kelima tabel. Keputusan ini hanya menetapkan hak akun Development; kode
+aplikasi tetap tidak boleh menulis atau mengubah tabel operasional. Izin
+Production tetap read-only sampai ada keputusan terpisah. Pemeriksaan metadata
+tidak menjalankan DML/DDL dan tidak mengubah izin database.
+
+AC03 BE-02-01 mengikuti redaksi revisi matriks penerimaan v1.6. Integration
+check Development memverifikasi izin efektif yang disetujui pada kelima tabel;
+review source memastikan kredensial tidak dicatat dan kode aplikasi tidak
+menjalankan DML/DDL terhadap tabel operasional. Matriks v1.5 tetap tersimpan
+sebagai riwayat.
+
 ## Alamat dan port HTTP
 
 Isi pengaturan berikut di `.env` lokal atau pada process environment untuk
