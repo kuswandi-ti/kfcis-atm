@@ -3,7 +3,7 @@
 **Task:** T-04.05 — Backend Business Logic
 **Roadmap baseline:** REV27
 **Decision date:** 25 December 2026
-**Status:** Approved decisions implemented in the T-04.05 service layer and savings repository query. Automated Go checks passed as recorded in Section 7. Roadmap status remains unchanged pending normal project-owner review.
+**Status:** T-04.05 implementation and documentation synchronization completed. Roadmap REV28 records the parent task and nine subtasks as Completed; Handover v66.0 and Manifest v48.0 record the approved decisions and evidence. Automated Go checks are listed in Section 7.
 
 ## 1. Purpose and approval boundary
 
@@ -76,19 +76,19 @@ The Project Owner approved the following per-subtask AC content on 25 December 2
 | T-04.05.08 | Evaluate using the confirmed service-hours rules in Handover sections 62.2-62.6. | Configuration table/schema and refresh/invalidation integration are outside the pure evaluation rule and remain unspecified. |
 | T-04.05.09 | Test normal, empty, NULL, error, and edge conditions for approved rules. | Synthetic unit tests cover the implemented business logic. Race testing could not run because CGO is disabled; other unavailable tooling is listed in Section 7. |
 
-The names below are copied from Roadmap REV27. Status means readiness to implement under this record, not Roadmap status.
+The names below are copied from Roadmap REV27. The readiness table is historical task traceability; completion status is synchronized in Roadmap REV28.
 
 | Subtask | Exact Roadmap wording | Readiness | Blocking item |
 |---|---|---|---|
-| T-04.05.01 | Mengimplementasikan validasi status anggota | Implemented; pending owner review | Unknown/NULL status returns a service error; API mapping is owned by the API task. |
-| T-04.05.02 | Mengimplementasikan perhitungan saldo simpanan | Implemented; pending owner review | Uses the approved formula, exact rational arithmetic, SQL SUM/NULL behavior, and no posting filter. |
-| T-04.05.03 | Mengimplementasikan pengambilan mutasi | Implemented; pending owner review | Applies the specified year/month selection and no posting filter. |
-| T-04.05.04 | Mengimplementasikan daftar pinjaman | Implemented; pending owner review | Applies the approved loan eligibility, output, and ordering rules. |
-| T-04.05.05 | Mengimplementasikan detail pinjaman | Implemented; pending owner review | Applies the approved detail and schedule rules. |
-| T-04.05.06 | Mengimplementasikan perhitungan sisa pokok sesuai rumus tervalidasi | Implemented; pending owner review | MS Access comparison prerequisite was waived by Owner; no execution is claimed. |
-| T-04.05.07 | Mengimplementasikan riwayat cicilan | Implemented; pending owner review | Applies the specified positive-payment, period, NULL-type mapping, and ordering rules. |
-| T-04.05.08 | Mengimplementasikan aturan jam layanan | Implemented for pure evaluation; pending owner review | Configuration schema and repository refresh remain outside service logic. |
-| T-04.05.09 | Menguji business logic | Implemented; pending owner review | Unit tests and available Go checks are recorded in Section 7; race/static/security tooling limitations remain. |
+| T-04.05.01 | Mengimplementasikan validasi status anggota | Completed in Roadmap REV28 | Unknown/NULL status returns a service error; API mapping is owned by the API task. |
+| T-04.05.02 | Mengimplementasikan perhitungan saldo simpanan | Completed in Roadmap REV28 | Uses the approved formula, exact rational arithmetic, SQL SUM/NULL behavior, and no posting filter. |
+| T-04.05.03 | Mengimplementasikan pengambilan mutasi | Completed in Roadmap REV28 | Applies the specified year/month selection and no posting filter. |
+| T-04.05.04 | Mengimplementasikan daftar pinjaman | Completed in Roadmap REV28 | Applies the approved loan eligibility, output, and ordering rules. |
+| T-04.05.05 | Mengimplementasikan detail pinjaman | Completed in Roadmap REV28 | Applies the approved detail and schedule rules. |
+| T-04.05.06 | Mengimplementasikan perhitungan sisa pokok sesuai rumus tervalidasi | Completed in Roadmap REV28 | MS Access comparison prerequisite was waived by Owner; no execution is claimed. |
+| T-04.05.07 | Mengimplementasikan riwayat cicilan | Completed in Roadmap REV28 | Applies the specified positive-payment, period, NULL-type mapping, and ordering rules. |
+| T-04.05.08 | Mengimplementasikan aturan jam layanan | Completed in Roadmap REV28 | Pure schedule evaluation is implemented; configuration schema and repository refresh remain outside service logic. |
+| T-04.05.09 | Menguji business logic | Completed in Roadmap REV28 | Unit tests and available Go checks are recorded in Section 7; race/static/security tooling limitations remain. |
 
 ## 6. Approved Allowed Paths
 
@@ -103,7 +103,7 @@ The Project Owner later approved these additional repository paths for the T-04.
 ## 7. Checks and evidence
 
 - The implementation was pushed on `feature/t-04-05-backend-business-logic` at commit `dde25fc` and subsequently merged into `develop` by PR #7 at merge commit `dcbffd5`.
-- This documentation synchronization is on `develop`; it records the merged implementation and the Project Owner decisions without changing Roadmap task status.
+- Canonical reference files were versioned without overwriting prior baselines: Roadmap REV28, Handover v66.0, and Documentation Baseline Manifest v48.0. Roadmap REV27, Handover v65.0, and Manifest v47.0 remain historical.
 - Roadmap REV27 workbook was inspected for parent and subtask rows.
 - Acceptance Criteria Matrix v1.5 and Task Outputs Matrix v1.0 APPROVED were inspected for T-04.05 rows; none were found.
 - Handover Summary v65.0 and Backend Development Plan v1.0 were reviewed for dependency, business-rule, and outstanding-decision context.
@@ -113,10 +113,10 @@ The Project Owner later approved these additional repository paths for the T-04.
 - `go test ./...`, `go vet ./...`, `go build -buildvcs=false ./...`, `gofmt -d` on changed Go files, and `git diff --check` passed.
 - `go test -race ./...` could not run because CGO is disabled in the environment (`-race requires cgo`). `goimports`, `golangci-lint`, and `govulncheck` are not installed. No database integration or MS Access comparison was run; MS Access comparison for T-04.05.06 was explicitly waived by the Project Owner.
 - Repository/source and service tests use synthetic fixtures; no operational database was modified.
-- No API/OpenAPI, database schema, handler, Roadmap, or production configuration changes were made.
+- No API/OpenAPI, database schema, handler, or production configuration changes were made. Roadmap REV28 is a documentation/status synchronization only; no production state was changed.
 
 ## 8. Remaining integration and status notes
 
 The approved crosswalk is recorded in Section 3. Go service financial arithmetic uses exact `math/big.Rat` values with no rounding or formatting. The Owner-approved savings formula and QRY-SAVINGS-001 no-posting-filter/NULL behavior are confirmed and implemented for T-04.05. Current installment data validity is confirmed for T-04.05; global PI-DD-05 in Handover v65.0 is unchanged. The MS Access validation prerequisite for T-04.05.06 was waived and closed by Owner decision; no validation execution is claimed.
 
-The Roadmap, Acceptance Criteria Matrix, Task Outputs Matrix, and Handover Summary files are not present in this repository checkout, and no connected Project Source is available in this session. Their canonical contents and statuses therefore were not edited here. Roadmap status remains a separate project-owner status action; this record does not claim that the Roadmap was updated or that MS Access validation was executed. Configuration schema/refresh integration for service hours remains outside these pure evaluation functions. Unknown/NULL member status is surfaced as `ErrUnknownMemberStatus`; its external API mapping remains for the owning API task. Global PI-DD-05 and the separate T-05.09 status remain unchanged.
+Roadmap REV28 records T-04.05 Completed and preserves the approved Roadmap-level Required Output `Backend Business Logic Module`. Handover v66.0 section 154 records approved AC content without assigning new native IDs and the approved many-to-many crosswalk. Acceptance Criteria Matrix v1.8 remains unchanged because formal T-04.05 AC IDs were not assigned. Task Outputs Matrix v1.0 APPROVED remains unchanged because the Owner selected a Roadmap-level deliverable and that wording is present in the Roadmap. Manifest v48.0 records these dispositions. MS Access validation was waived, not executed. Configuration schema/refresh integration for service hours remains outside these pure evaluation functions. Unknown/NULL member status is surfaced as `ErrUnknownMemberStatus`; its external API mapping remains for the owning API task. Global PI-DD-05 and the separate T-05.09 status remain unchanged.
