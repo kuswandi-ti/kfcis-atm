@@ -102,8 +102,8 @@ The Project Owner later approved these additional repository paths for the T-04.
 
 ## 7. Checks and evidence
 
-- The implementation is on `feature/t-04-05-backend-business-logic`, commit `dde25fc`, pushed to `origin/feature/t-04-05-backend-business-logic`. This record is being synchronized in a follow-up commit on the same branch.
-- The T-04.04 implementation is the base commit in the current branch history.
+- The implementation was pushed on `feature/t-04-05-backend-business-logic` at commit `dde25fc` and subsequently merged into `develop` by PR #7 at merge commit `dcbffd5`.
+- This documentation synchronization is on `develop`; it records the merged implementation and the Project Owner decisions without changing Roadmap task status.
 - Roadmap REV27 workbook was inspected for parent and subtask rows.
 - Acceptance Criteria Matrix v1.5 and Task Outputs Matrix v1.0 APPROVED were inspected for T-04.05 rows; none were found.
 - Handover Summary v65.0 and Backend Development Plan v1.0 were reviewed for dependency, business-rule, and outstanding-decision context.
