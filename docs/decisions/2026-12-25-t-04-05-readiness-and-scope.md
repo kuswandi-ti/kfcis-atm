@@ -42,7 +42,7 @@ This record captures source reconciliation and Project Owner decisions on readin
 The following existing rules remain applicable where relevant:
 
 - `dbo.dbAnggota.Status = 1` is Active and `Status = 2` is Inactive.
-- Savings transactions come from `dbo.dbKoperasi`; `dbo.dbAnggota` amounts are master/template values. Official savings transactions use `TanggalPosting IS NOT NULL`.
+- Savings transactions come from `dbo.dbKoperasi`; `dbo.dbAnggota` amounts are master/template values. The general posting rule remains subject to query-specific exceptions. For T-04.05, the Project Owner approved retrieving savings rows without a `TanggalPosting IS NOT NULL` filter for both summary and mutations.
 - Simpanan Pokok, Simpanan Wajib, Simpanan Sukarela, and SimSuk2 remain separate. SimSuk2 withdrawal treatment is unresolved.
 - Positive installment rows require `Cicilan > 0`. Any downstream posting filter must follow the specific approved query/business specification.
 - `dbCicilan.JnsTransaksi IS NULL` maps to Pinjaman Reguler without changing the source value.
@@ -66,29 +66,29 @@ The Project Owner approved the following per-subtask AC content on 25 December 2
 
 | Subtask | Owner-approved AC content | Pending details |
 |---|---|---|
-| T-04.05.01 | Recognize `Status = 1` as Active and `Status = 2` as Inactive. | Handling of other or NULL status values. |
+| T-04.05.01 | Recognize `Status = 1` as Active and `Status = 2` as Inactive. | Other or NULL status values return `ErrUnknownMemberStatus` in the service; external API mapping remains with its owning task. |
 | T-04.05.02 | Calculate separate savings components from `dbo.dbKoperasi`; calculate Total Tabungan with the Owner-approved formula and `math/big.Rat` without rounding. Use the QRY-SAVINGS-001 no-posting-filter and SQL `SUM`/NULL semantics. | General SimSuk2 withdrawal mechanism remains unresolved beyond this approved summary formula. |
 | T-04.05.03 | Follow Handover section 41.12: one member and year/month; emit one item per non-NULL, nonzero component; preserve sign/type and deterministic order. | Pagination is owned by its separate specification/task; query ID is a working label, not an approved ID. |
-| T-04.05.04 | Apply final loan criteria and list contract in Handover sections 37.2-37.4 and 41.13; default order is specified in section 41.16. | No remaining business-rule item from PI-DD-05 for this task; owner confirmed existing cicilan records are valid. |
-| T-04.05.05 | Apply final loan criteria and detail/schedule contract in Handover sections 41.13-41.14. | No remaining business-rule item from PI-DD-05 for this task; owner confirmed existing cicilan records are valid. |
-| T-04.05.06 | Calculate remaining principal under Handover sections 37.4 and 37.9 using `math/big.Rat` without rounding; MS Access validation prerequisite waived by Owner. | No remaining business-rule item from PI-DD-05 for this task; owner confirmed existing cicilan records are valid. |
+| T-04.05.04 | Apply final loan criteria and list contract in Handover sections 37.2-37.4 and 41.13; default order is specified in section 41.16. | No additional correction/cancellation/invalid-installment exclusion is applied for T-04.05, per Owner confirmation. |
+| T-04.05.05 | Apply final loan criteria and detail/schedule contract in Handover sections 41.13-41.14. | No additional correction/cancellation/invalid-installment exclusion is applied for T-04.05, per Owner confirmation. |
+| T-04.05.06 | Calculate remaining principal under Handover sections 37.4 and 37.9 using `math/big.Rat` without rounding; MS Access validation prerequisite waived by Owner. | Validation prerequisite waived by Owner; no additional correction/cancellation/invalid-installment exclusion is applied for T-04.05. |
 | T-04.05.07 | Follow Handover section 41.15: `Cicilan > 0`, no `TanggalPosting` filter, optional inclusive period filter, and deterministic newest-first order; NULL transaction type maps to Reguler without source mutation. | Owner confirmed existing cicilan records are valid; no additional correction/cancellation filter is applied for T-04.05. |
 | T-04.05.08 | Evaluate using the confirmed service-hours rules in Handover sections 62.2-62.6. | Configuration table/schema and refresh/invalidation integration are outside the pure evaluation rule and remain unspecified. |
-| T-04.05.09 | Test normal, empty, NULL, error, and edge conditions for approved rules. | Detailed cases and expected outcomes depend on resolution of the above items. |
+| T-04.05.09 | Test normal, empty, NULL, error, and edge conditions for approved rules. | Synthetic unit tests cover the implemented business logic. Race testing could not run because CGO is disabled; other unavailable tooling is listed in Section 7. |
 
 The names below are copied from Roadmap REV27. Status means readiness to implement under this record, not Roadmap status.
 
 | Subtask | Exact Roadmap wording | Readiness | Blocking item |
 |---|---|---|---|
-| T-04.05.01 | Mengimplementasikan validasi status anggota | Blocked | Other/NULL status behavior remains unresolved. |
-| T-04.05.02 | Mengimplementasikan perhitungan saldo simpanan | Ready subject to implementation review | Repository query path is approved for unfiltered member rows; exact summary behavior is approved. |
-| T-04.05.03 | Mengimplementasikan pengambilan mutasi | Ready subject to implementation review | Repository query path is approved for unfiltered member rows; service applies the specified year/month selection. |
-| T-04.05.04 | Mengimplementasikan daftar pinjaman | Ready subject to implementation review | Loan eligibility, output, and order are specified; task-specific cicilan validity is confirmed by owner. |
-| T-04.05.05 | Mengimplementasikan detail pinjaman | Ready subject to implementation review | Detail schedule/allocation contract is specified; task-specific cicilan validity is confirmed by owner. |
-| T-04.05.06 | Mengimplementasikan perhitungan sisa pokok sesuai rumus tervalidasi | Ready subject to implementation review | MS Access prerequisite was waived; owner confirmed current cicilan data validity. |
-| T-04.05.07 | Mengimplementasikan riwayat cicilan | Ready subject to implementation review | Selection/order is specified; owner confirmed current cicilan data validity. |
-| T-04.05.08 | Mengimplementasikan aturan jam layanan | Readiness for pure evaluation logic | Core schedule evaluation rules are confirmed; schema/repository refresh is outside T-04.05 service logic. |
-| T-04.05.09 | Menguji business logic | Blocked | Detailed test cases and expected outcomes depend on the unresolved items above. |
+| T-04.05.01 | Mengimplementasikan validasi status anggota | Implemented; pending owner review | Unknown/NULL status returns a service error; API mapping is owned by the API task. |
+| T-04.05.02 | Mengimplementasikan perhitungan saldo simpanan | Implemented; pending owner review | Uses the approved formula, exact rational arithmetic, SQL SUM/NULL behavior, and no posting filter. |
+| T-04.05.03 | Mengimplementasikan pengambilan mutasi | Implemented; pending owner review | Applies the specified year/month selection and no posting filter. |
+| T-04.05.04 | Mengimplementasikan daftar pinjaman | Implemented; pending owner review | Applies the approved loan eligibility, output, and ordering rules. |
+| T-04.05.05 | Mengimplementasikan detail pinjaman | Implemented; pending owner review | Applies the approved detail and schedule rules. |
+| T-04.05.06 | Mengimplementasikan perhitungan sisa pokok sesuai rumus tervalidasi | Implemented; pending owner review | MS Access comparison prerequisite was waived by Owner; no execution is claimed. |
+| T-04.05.07 | Mengimplementasikan riwayat cicilan | Implemented; pending owner review | Applies the specified positive-payment, period, NULL-type mapping, and ordering rules. |
+| T-04.05.08 | Mengimplementasikan aturan jam layanan | Implemented for pure evaluation; pending owner review | Configuration schema and repository refresh remain outside service logic. |
+| T-04.05.09 | Menguji business logic | Implemented; pending owner review | Unit tests and available Go checks are recorded in Section 7; race/static/security tooling limitations remain. |
 
 ## 6. Approved Allowed Paths
 
@@ -102,8 +102,8 @@ The Project Owner later approved these additional repository paths for the T-04.
 
 ## 7. Checks and evidence
 
-- Git status and branch were inspected read-only; working tree is clean on `develop`.
-- Git history confirms the T-04.04 implementation is merged into current `develop`.
+- The implementation is on `feature/t-04-05-backend-business-logic`, commit `dde25fc`, pushed to `origin/feature/t-04-05-backend-business-logic`. This record is being synchronized in a follow-up commit on the same branch.
+- The T-04.04 implementation is the base commit in the current branch history.
 - Roadmap REV27 workbook was inspected for parent and subtask rows.
 - Acceptance Criteria Matrix v1.5 and Task Outputs Matrix v1.0 APPROVED were inspected for T-04.05 rows; none were found.
 - Handover Summary v65.0 and Backend Development Plan v1.0 were reviewed for dependency, business-rule, and outstanding-decision context.
@@ -115,8 +115,8 @@ The Project Owner later approved these additional repository paths for the T-04.
 - Repository/source and service tests use synthetic fixtures; no operational database was modified.
 - No API/OpenAPI, database schema, handler, Roadmap, or production configuration changes were made.
 
-## 8. Required next decisions
+## 8. Remaining integration and status notes
 
-The approved crosswalk is recorded in Section 3. Go service financial arithmetic uses exact `math/big.Rat` values with no rounding or formatting. The Owner-approved savings formula and QRY-SAVINGS-001 no-posting-filter/NULL behavior are confirmed for T-04.05. Savings repository paths are approved and will be updated accordingly. Current installment data validity is confirmed for T-04.05; global PI-DD-05 in Handover v65.0 is unchanged. The MS Access validation prerequisite for T-04.05.06 was waived and closed by Owner decision; no validation execution is claimed.
+The approved crosswalk is recorded in Section 3. Go service financial arithmetic uses exact `math/big.Rat` values with no rounding or formatting. The Owner-approved savings formula and QRY-SAVINGS-001 no-posting-filter/NULL behavior are confirmed and implemented for T-04.05. Current installment data validity is confirmed for T-04.05; global PI-DD-05 in Handover v65.0 is unchanged. The MS Access validation prerequisite for T-04.05.06 was waived and closed by Owner decision; no validation execution is claimed.
 
-No Roadmap status or business rule is changed by this record. The Roadmap still records T-04.05 as Not Started; this implementation does not update Roadmap task status or claim MS Access validation was executed. Configuration schema/refresh integration for service hours remains outside these pure evaluation functions. Unknown/NULL member status is surfaced as `ErrUnknownMemberStatus`; its external API mapping remains for the owning API task. Global PI-DD-05 and the separate T-05.09 status remain unchanged.
+The Roadmap, Acceptance Criteria Matrix, Task Outputs Matrix, and Handover Summary files are not present in this repository checkout, and no connected Project Source is available in this session. Their canonical contents and statuses therefore were not edited here. Roadmap status remains a separate project-owner status action; this record does not claim that the Roadmap was updated or that MS Access validation was executed. Configuration schema/refresh integration for service hours remains outside these pure evaluation functions. Unknown/NULL member status is surfaced as `ErrUnknownMemberStatus`; its external API mapping remains for the owning API task. Global PI-DD-05 and the separate T-05.09 status remain unchanged.
