@@ -242,3 +242,11 @@ No Roadmap task status, progress, dependency, priority, Required Output, subtask
 After REV29 was prepared, a read-only check of `origin/develop` found merge commit `c5dcb3e` for PR #8, containing T-04.06 source commit `e9c77fc`. Roadmap REV29 records this fact. This updates the earlier “not merged” snapshot but does not establish task-level acceptance or completion: T-04.06 and all nine subtasks remain Not Started/0% in REV29.
 
 The current reference set is Roadmap REV29, Project Handover Summary v69.0, Documentation Baseline Manifest v51.0, and Backend Development Plan v1.1. Handover v68.0 and Manifest v50.0 preserve the preceding snapshots. Runtime handlers/listener and Postman availability remain absent according to the repository state after merge.
+
+## 20. Project Owner acceptance of parent T-04.06
+
+On 26 December 2026, the Project Owner explicitly clarified and accepted the Roadmap parent task T-04.06 as Completed. Roadmap REV30 records the parent as Completed/100%, with actual finish date 26 December 2026. This is the Owner's task-level status confirmation; it supersedes the parent Not Started status recorded in REV29.
+
+The Owner's instruction applies to the parent row. The nine subtask rows T-04.06.01–T-04.06.09 remain Not Started in REV30, and their status/acceptance wording was not changed. The Roadmap note and Handover v70.0 §158 make this parent-only decision explicit.
+
+The status decision does not change the observed implementation evidence: feature handlers are not fully wired, the current API entry point does not start an HTTP listener, and Postman runtime testing is unavailable. These are follow-up technical limitations and are documented separately from the Owner's acceptance of the parent task. The active reference baseline is Roadmap REV30, Handover v70.0, Manifest v52.0, and Backend Development Plan v1.1. Earlier versions remain historical.
