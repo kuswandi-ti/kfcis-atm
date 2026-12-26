@@ -95,7 +95,7 @@ func readLocalSettings() (settings, error) {
 	if err != nil {
 		return nil, errors.New("cannot read local .env configuration")
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	values := make(settings)
 	scanner := bufio.NewScanner(file)

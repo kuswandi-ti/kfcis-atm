@@ -59,10 +59,9 @@ mengganti nilai bawaan pada Development atau Production.
 | `HTTP_HOST` | `127.0.0.1` | Alamat IP loopback tanpa zona, seperti `127.0.0.1` atau `::1`. |
 | `HTTP_PORT` | `8080` | Bilangan bulat antara `1` dan `65535`. |
 
-Nilai kosong atau tidak valid menyebabkan startup gagal. Saat listener
-diintegrasikan, konfigurasikan origin Cloudflare Tunnel agar menggunakan
-alamat dan port yang sama. Entrypoint saat ini memuat dan memvalidasi
-konfigurasi tersebut.
+Nilai kosong atau tidak valid menyebabkan startup gagal. Listener
+autentikasi Development menggunakan alamat loopback ini. Kebijakan proxy dan
+deployment Production masih memerlukan pengaturan terpisah.
 
 ## Level log
 
@@ -82,3 +81,93 @@ inisialisasi dicatat pada level `ERROR` tanpa nilai konfigurasi sensitif.
 
 Jalankan `go test ./...` dari direktori `backend` untuk memeriksa validasi
 startup dan konfigurasi dengan data uji sintetis.
+
+## Fondasi autentikasi Development
+
+Migrasi `001_authentication_schema.sql`, `002_service_hours.sql`, dan
+`003_activation_otp_email_binding.sql` telah
+dijalankan pada database Development `Koperasi` pada 26 Desember 2026.
+Migrasi tidak mengisi akun atau jadwal layanan; keduanya disiapkan terpisah
+untuk pengujian sintetis. Penerapan pada environment lain memerlukan
+persetujuan dan pemeriksaan terpisah.
+
+Konfigurasi OTP memakai `AUTH_OTP_HMAC_ACTIVE_VERSION` dan
+`AUTH_OTP_HMAC_KEYS_JSON`; nilai kunci disediakan melalui environment yang
+terlindungi dan harus berbeda dari seluruh password pepper. Contoh nama
+variabel Resend dan password pepper juga tersedia di `.env.example`.
+
+Project Owner menyetujui batas global sementara Development untuk satu
+instance berupa token bucket lima request per detik dengan burst 20. Router
+Development juga menggunakan batas per peer dan endpoint sesuai spesifikasi.
+Penyimpanan bersama dan limit Production belum ditetapkan. Header IP dari
+proxy tidak dipercaya pada listener Development; akses langsung menggunakan
+alamat loopback.
+
+Project Owner menerima keterbatasan Development bahwa login SQL yang digunakan
+memiliki peran administrator dan karenanya izin audit insert-only tidak dapat
+dipaksakan pada login tersebut. Kode aplikasi hanya menambah audit dan tidak
+menulis ke lima tabel operasional. Production memerlukan login non-admin dan
+izin audit yang ditegakkan.
+
+### Menjalankan dan mencoba endpoint
+
+Pastikan `.env` Development berisi konfigurasi database, password pepper,
+OTP HMAC, Resend, dan keempat timeout HTTP yang dicantumkan di `.env.example`.
+`AUTH_ACTIVATION_TEMPORARY_PASSWORD` adalah password sementara bersama untuk
+anggota yang akunnya sudah disiapkan Pengurus dan belum teraktivasi. Simpan
+sebagai secret environment dan pisahkan nilainya antar-environment. Password
+pribadi yang dibuat saat aktivasi tetap di-hash secara individual.
+Migrasi `004_otp_retention.sql` wajib telah diterapkan sebelum menjalankan kode
+terbaru. `OTP_RETENTION_INTERVAL=24h` adalah interval yang disetujui untuk
+Development. Cleanup berjalan saat startup dan selanjutnya pada interval itu;
+record OTP terminal dihapus setelah 90 hari, dan bukti email terverifikasi
+untuk aktivasi yang belum selesai disimpan terpisah. Jika cleanup gagal, server
+berhenti dan perlu diperiksa sebelum dijalankan kembali. Konfigurasi serta
+penerapan Production memerlukan peninjauan tersendiri.
+Keyring password dan OTP harus berbeda dan disimpan dengan aman; kehilangan
+password pepper membuat password yang telah di-hash tidak dapat diverifikasi.
+Dari direktori `backend`, jalankan `go run ./cmd/api`. Listener Development
+tersedia pada `http://127.0.0.1:8080/api/v1` selama proses berjalan.
+Impor [koleksi Postman Development](../testing/KFCIS_T-04.07_Authentication.postman_collection.json)
+dan isi variabel yang kosong secara lokal. Koleksi tidak menyertakan secret.
+
+Untuk akun sintetis yang telah disiapkan, urutan Postman adalah:
+
+1. `POST /activations` dengan JSON `nik` dan `temporaryPassword`. Simpan
+   `data.activationId` dan `data.activationCredential` sebagai variabel lokal.
+2. `POST /activations/{activationId}/email` dengan header
+   `Authorization: Activation <activationCredential>` dan JSON `email` serta
+   `temporaryPassword`. OTP dikirim melalui Resend.
+3. `POST /activations/{activationId}/otp/verify` dengan header activation
+   yang sama dan JSON `otp`. OTP serta activation credential berlaku lima menit.
+4. `POST /activations/{activationId}/complete` dengan header activation dan
+   JSON `newPassword` serta `confirmPassword`. Password aktivasi minimal delapan
+   karakter dan hanya menggunakan huruf serta angka ASCII.
+5. `POST /sessions` dengan `identity`, `password`, dan objek `device` yang
+   berisi UUID acak `deviceIdentifier`, `deviceName`, `deviceType`,
+   `operatingSystem`, dan `appVersion` opsional. Login baru memerlukan jadwal
+   layanan yang valid dan terbuka.
+6. Gunakan access token sebagai `Authorization: Bearer <accessToken>` untuk
+   `GET /sessions/current`, `DELETE /sessions/current`, dan operasi perangkat.
+   `POST /sessions/refresh` menerima JSON `refreshToken` dan mengembalikan
+   pasangan token baru; token refresh sebelumnya tidak boleh dipakai kembali.
+
+Jika proses sudah `InProgress`, panggil ulang Start Activation untuk mendapat
+credential baru. Penerbitan credential baru membatalkan OTP aktif dan bukti OTP
+terverifikasi sebelumnya; panggil `POST /activations/{activationId}/otp/resend`
+dengan header activation dan verifikasi OTP yang baru. Resend
+memiliki cooldown 60 detik dan batas lima kali berhasil. Jangan menaruh token,
+OTP, password, atau data anggota pada contoh, log, atau koleksi yang dibagikan.
+
+
+### Status korelasi audit T-04.07
+
+Repository autentikasi meneruskan request ID dari context sebagai parameter
+`tbl_auth_audit_log.RequestID`. Operasi latar tanpa request menyimpan NULL.
+Middleware menerima tepat satu UUID v4 kanonis pada `X-Request-ID`, menerima
+huruf besar/kecil, dan mengembalikan bentuk lowercase. Header hilang, kosong,
+duplikat atau tidak valid diganti UUID v4 baru. Nilai diteruskan melalui context
+ke audit autentikasi; pekerjaan latar tanpa request memakai NULL. Error JSON
+memakai ID yang sama. Jalankan ulang listener dari source terbaru agar
+perubahan ini aktif; instance review saat ini tersedia di `127.0.0.1:8081`. Lihat
+[rekonsiliasi](../testing/T-04.07-reconciliation.md).

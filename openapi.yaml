@@ -1,7 +1,14 @@
 openapi: 3.1.0
 info:
   title: KFCIS Mobile App API
-  description: REST API untuk Mobile App ATM Koperasi.
+  description: >-
+    REST API untuk Mobile App ATM Koperasi. Request dapat membawa satu header
+    X-Request-ID berupa UUID v4 kanonis 36 karakter. Header yang valid diterima
+    tanpa membedakan huruf besar/kecil lalu dinormalisasi ke lowercase. Header
+    yang hilang, kosong, berulang, atau tidak valid diganti dengan UUID v4 baru.
+    Semua response mengembalikan X-Request-ID; pada response error nilainya sama
+    dengan error.requestId. Request ID hanya digunakan untuk korelasi dan tidak
+    menjadi kredensial autentikasi atau otorisasi.
   version: 1.0.0
 servers:
 - url: https://{serverHost}/api/v1
@@ -28,11 +35,10 @@ paths:
       - Activation
       summary: Start Activation
       operationId: startActivation
-      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
-        Investigation.
+      description: Credential aktivasi opaque 256-bit dikembalikan sekali per penerbitan dan berlaku lima menit. Pemanggilan ulang untuk aktivasi terbuka membatalkan credential dan OTP aktif sebelumnya serta bukti OTP terverifikasi; anggota harus memverifikasi OTP baru. Cooldown dan batas resend tetap berlaku.
       responses:
         '200':
-          $ref: '#/components/responses/Success'
+          $ref: '#/components/responses/ActivationStarted'
         default:
           $ref: '#/components/responses/StandardError'
       security: []
@@ -61,7 +67,7 @@ paths:
       - name: activationId
         in: path
         required: true
-        description: ID proses aktivasi; bukan Activation Credential. Format dan panjang identifier belum ditetapkan.
+        description: UUID v4 proses aktivasi; bukan activation credential.
         schema:
           type: string
       requestBody:
@@ -89,7 +95,7 @@ paths:
       - name: activationId
         in: path
         required: true
-        description: ID proses aktivasi; bukan Activation Credential. Format dan panjang identifier belum ditetapkan.
+        description: UUID v4 proses aktivasi; bukan activation credential.
         schema:
           type: string
       requestBody:
@@ -117,7 +123,7 @@ paths:
       - name: activationId
         in: path
         required: true
-        description: ID proses aktivasi; bukan Activation Credential. Format dan panjang identifier belum ditetapkan.
+        description: UUID v4 proses aktivasi; bukan activation credential.
         schema:
           type: string
   /activations/{activationId}:
@@ -126,11 +132,10 @@ paths:
       - Activation
       summary: Get Activation Status
       operationId: getActivationStatus
-      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
-        Investigation.
+      description: Mengembalikan status proses aktivasi yang dimiliki oleh activation credential valid.
       responses:
         '200':
-          $ref: '#/components/responses/Success'
+          $ref: '#/components/responses/ActivationStatus'
         default:
           $ref: '#/components/responses/StandardError'
       security:
@@ -139,7 +144,7 @@ paths:
       - name: activationId
         in: path
         required: true
-        description: ID proses aktivasi; bukan Activation Credential. Format dan panjang identifier belum ditetapkan.
+        description: UUID v4 proses aktivasi; bukan activation credential.
         schema:
           type: string
   /activations/{activationId}/complete:
@@ -161,7 +166,7 @@ paths:
       - name: activationId
         in: path
         required: true
-        description: ID proses aktivasi; bukan Activation Credential. Format dan panjang identifier belum ditetapkan.
+        description: UUID v4 proses aktivasi; bukan activation credential.
         schema:
           type: string
       requestBody:
@@ -176,11 +181,10 @@ paths:
       - Authentication & Session
       summary: Login
       operationId: login
-      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
-        Investigation.
+      description: Login menggunakan NIK atau email terdaftar beserta password, lalu mengembalikan opaque access token dan refresh token.
       responses:
         '200':
-          $ref: '#/components/responses/Success'
+          $ref: '#/components/responses/TokenPairIssued'
         default:
           $ref: '#/components/responses/StandardError'
       security: []
@@ -196,11 +200,10 @@ paths:
       - Authentication & Session
       summary: Refresh Token
       operationId: refreshToken
-      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
-        Investigation.
+      description: Refresh sukses memutar refresh token; token lama langsung tidak berlaku.
       responses:
         '200':
-          $ref: '#/components/responses/Success'
+          $ref: '#/components/responses/TokenPairIssued'
         default:
           $ref: '#/components/responses/StandardError'
       security: []
@@ -230,11 +233,10 @@ paths:
       - Authentication & Session
       summary: Validate Current Session
       operationId: validateCurrentSession
-      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
-        Investigation.
+      description: Memvalidasi bearer access token dan session saat ini.
       responses:
         '200':
-          $ref: '#/components/responses/Success'
+          $ref: '#/components/responses/CurrentSessionValid'
         default:
           $ref: '#/components/responses/StandardError'
       security:
@@ -369,7 +371,7 @@ paths:
         Investigation.
       responses:
         '200':
-          $ref: '#/components/responses/Success'
+          $ref: '#/components/responses/ActiveDevices'
         default:
           $ref: '#/components/responses/StandardError'
       security:
@@ -421,7 +423,7 @@ paths:
         Investigation.
       responses:
         '200':
-          $ref: '#/components/responses/Success'
+          $ref: '#/components/responses/DeviceSessionStatus'
         default:
           $ref: '#/components/responses/StandardError'
       security:
@@ -649,19 +651,29 @@ components:
       additionalProperties: false
       required:
       - nik
+      - temporaryPassword
       properties:
         nik:
           type: string
           description: Nomor Induk Karyawan (NIK), bukan NIK KTP.
+        temporaryPassword:
+          type: string
+          writeOnly: true
+          description: Password sementara bersama yang ditetapkan Pengurus, wajib diverifikasi sebelum penerbitan atau rotasi credential.
     SubmitActivationEmailRequest:
       type: object
       additionalProperties: false
       required:
       - email
+      - temporaryPassword
       properties:
         email:
           type: string
           format: email
+        temporaryPassword:
+          type: string
+          writeOnly: true
+          description: Password sementara bersama yang ditetapkan Pengurus untuk aktivasi akun yang telah disiapkan.
     VerifyActivationOtpRequest:
       type: object
       additionalProperties: false
@@ -682,10 +694,14 @@ components:
         newPassword:
           type: string
           minLength: 8
-          description: Minimal 8 karakter; tanpa spasi dan karakter khusus.
+          pattern: '^[A-Za-z0-9]+$'
+          writeOnly: true
+          description: Minimal 8 karakter; hanya huruf dan angka ASCII, tanpa batas maksimum produk.
         confirmPassword:
           type: string
           minLength: 8
+          pattern: '^[A-Za-z0-9]+$'
+          writeOnly: true
           description: Harus sama persis dengan newPassword.
     LoginRequest:
       type: object
@@ -693,12 +709,42 @@ components:
       required:
       - identity
       - password
+      - device
       properties:
         identity:
           type: string
           description: NIK atau email.
         password:
           type: string
+          writeOnly: true
+        device:
+          $ref: '#/components/schemas/LoginDevice'
+    LoginDevice:
+      type: object
+      additionalProperties: false
+      required:
+      - deviceIdentifier
+      - deviceName
+      - deviceType
+      - operatingSystem
+      properties:
+        deviceIdentifier:
+          type: string
+          format: uuid
+          maxLength: 256
+          description: UUID acak yang dikelola aplikasi untuk mengidentifikasi instalasi; bukan IMEI atau NIK.
+        deviceName:
+          type: string
+          maxLength: 100
+        deviceType:
+          type: string
+          maxLength: 50
+        operatingSystem:
+          type: string
+          maxLength: 100
+        appVersion:
+          type: string
+          maxLength: 32
     RefreshTokenRequest:
       type: object
       additionalProperties: false
@@ -772,12 +818,120 @@ components:
       properties:
         data:
           type: [object, array, "null"]
-          description: Payload operasi; dapat berupa object, array, atau null sesuai jenis hasil endpoint. Properti spesifik endpoint yang belum terkonfirmasi tidak direka.
+          description: Payload operasi; dapat berupa object, array, atau null sesuai skema hasil endpoint.
           additionalProperties: true
         meta:
           type: object
           description: Metadata pendukung bila diperlukan.
           additionalProperties: true
+    ActivationStartedData:
+      type: object
+      required:
+      - activationId
+      - activationCredential
+      - activationCredentialExpiresAt
+      additionalProperties: false
+      properties:
+        activationId:
+          type: string
+          format: uuid
+          description: Identifier proses aktivasi; bukan credential.
+        activationCredential:
+          type: string
+          description: Opaque secret 256-bit, dikirim sekali per penerbitan pada response Start Activation dan tidak boleh dicatat.
+        activationCredentialExpiresAt:
+          type: string
+          format: date-time
+          description: Waktu UTC tepat lima menit setelah credential diterbitkan.
+    TokenPairData:
+      type: object
+      required:
+      - tokenType
+      - accessToken
+      - accessTokenExpiresAt
+      - refreshToken
+      - refreshTokenExpiresAt
+      additionalProperties: false
+      properties:
+        tokenType:
+          type: string
+          const: Bearer
+        accessToken:
+          type: string
+          description: Opaque access token; simpan di memori dan jangan dicatat.
+        accessTokenExpiresAt:
+          type: string
+          format: date-time
+          description: Waktu UTC kedaluwarsa access token.
+        refreshToken:
+          type: string
+          description: Opaque refresh token; simpan pada secure storage dan jangan dicatat.
+        refreshTokenExpiresAt:
+          type: string
+          format: date-time
+          description: Batas inactivity refresh token dalam UTC, diperbarui saat refresh sukses.
+    ActivationStatusData:
+      type: object
+      required:
+      - status
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [Ready, InProgress, Activated]
+    CurrentSessionData:
+      type: object
+      required:
+      - valid
+      - accessTokenExpiresAt
+      additionalProperties: false
+      properties:
+        valid:
+          type: boolean
+          const: true
+        accessTokenExpiresAt:
+          type: string
+          format: date-time
+    ActiveDevicesData:
+      type: object
+      additionalProperties: false
+      required: [devices]
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActiveDevice'
+    ActiveDevice:
+      type: object
+      additionalProperties: false
+      required: [deviceId, deviceName, deviceType, operatingSystem, appVersion, lastActiveAt, isCurrent]
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        deviceName:
+          type: string
+        deviceType:
+          type: string
+        operatingSystem:
+          type: string
+        appVersion:
+          type: [string, 'null']
+        lastActiveAt:
+          type: string
+          format: date-time
+        isCurrent:
+          type: boolean
+    DeviceSessionStatusData:
+      type: object
+      additionalProperties: false
+      required: [deviceId, active]
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        active:
+          type: boolean
     ErrorDetail:
       type: object
       description: Rincian error yang aman; bentuk field spesifik belum ditetapkan.
@@ -799,6 +953,7 @@ components:
           - SESSION_INVALID
           - ACCESS_DENIED
           - MEMBER_INACTIVE
+          - DEVICE_LIMIT_EXCEEDED
           - RESOURCE_NOT_FOUND
           - RATE_LIMIT_EXCEEDED
           - SERVICE_CLOSED
@@ -833,7 +988,7 @@ components:
     ActivationAuth:
       type: http
       scheme: Activation
-      description: 'Authorization: Activation <activation_credential>.'
+      description: 'Authorization: Activation <activation_credential>; opaque 256-bit credential berlaku lima menit.'
     PasswordResetAuth:
       type: http
       scheme: PasswordReset
@@ -845,6 +1000,72 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/SuccessEnvelope'
+    ActivationStarted:
+      description: Credential aktivasi opaque berlaku lima menit sejak diterbitkan.
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/SuccessEnvelope'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/ActivationStartedData'
+    ActivationStatus:
+      description: Status proses aktivasi yang terikat pada activation credential.
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/SuccessEnvelope'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/ActivationStatusData'
+    TokenPairIssued:
+      description: Access token dan refresh token opaque berhasil diterbitkan.
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/SuccessEnvelope'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/TokenPairData'
+    CurrentSessionValid:
+      description: Current bearer access token dan session valid.
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/SuccessEnvelope'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/CurrentSessionData'
+    ActiveDevices:
+      description: Perangkat dengan session aktif milik akun pemanggil.
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/SuccessEnvelope'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/ActiveDevicesData'
+    DeviceSessionStatus:
+      description: Status session perangkat milik akun pemanggil.
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/SuccessEnvelope'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/DeviceSessionStatusData'
     StandardError:
       description: Error response standar. HTTP status dan application error code spesifik mengikuti pemetaan endpoint
         yang perlu ditetapkan tanpa asumsi.

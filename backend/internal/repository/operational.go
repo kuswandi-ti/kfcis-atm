@@ -130,7 +130,7 @@ func (r *SavingsRepository) TransactionsByNIK(ctx context.Context, nik string) (
 	if err != nil {
 		return nil, fmt.Errorf("query savings transactions by NIK: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	transactions := make([]domain.SavingsTransaction, 0)
 	for rows.Next() {
@@ -182,7 +182,7 @@ func (r *LoanRepository) ByNIK(ctx context.Context, nik string) ([]domain.Loan, 
 	if err != nil {
 		return nil, fmt.Errorf("query loans by NIK: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	loans := make([]domain.Loan, 0)
 	for rows.Next() {
@@ -234,7 +234,7 @@ func (r *InstallmentRepository) ByNIK(ctx context.Context, nik string) ([]domain
 	if err != nil {
 		return nil, fmt.Errorf("query installments by NIK: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	installments := make([]domain.Installment, 0)
 	for rows.Next() {
