@@ -230,3 +230,15 @@ On 26 December 2026, the affected task references were synchronized into new ver
 - Documentation Baseline Manifest v49.0 identifies Handover v67.0 and records that no Roadmap task status changed.
 
 The updates do not claim feature handlers, a running HTTP listener, a physical SQL table, or Postman/runtime testing. The repository-local schema and decision records remain the linked implementation references. BE-10-01-AC01 and AC03 remain Blocked pending canonical task-criteria reconciliation.
+
+## 18. Roadmap REV29 synchronization
+
+The Project Owner noted that the prior documentation sync had left the Roadmap workbook at REV28. On 26 December 2026, a versioned Roadmap REV29 was created and validated. Its Dashboard and Task Tracker revision banners and workbook title metadata now identify REV29. The T-04.06 notes record commit `e9c77fc` on `feature/t-04-06-rest-api-module` as pushed but not merged or accepted.
+
+No Roadmap task status, progress, dependency, priority, Required Output, subtask wording, or acceptance-criteria wording changed. T-04.06 and its subtasks remain Not Started/0%; T-04.07 remains Not Started and retains T-02.19 as its direct dependency. Handover v68.0 §156 and Manifest v50.0 identify REV29 as the current baseline. Handover v67.0 and Manifest v49.0 remain preserved as prior versions.
+
+## 19. PR merge evidence and current reference baseline
+
+After REV29 was prepared, a read-only check of `origin/develop` found merge commit `c5dcb3e` for PR #8, containing T-04.06 source commit `e9c77fc`. Roadmap REV29 records this fact. This updates the earlier “not merged” snapshot but does not establish task-level acceptance or completion: T-04.06 and all nine subtasks remain Not Started/0% in REV29.
+
+The current reference set is Roadmap REV29, Project Handover Summary v69.0, Documentation Baseline Manifest v51.0, and Backend Development Plan v1.1. Handover v68.0 and Manifest v50.0 preserve the preceding snapshots. Runtime handlers/listener and Postman availability remain absent according to the repository state after merge.
