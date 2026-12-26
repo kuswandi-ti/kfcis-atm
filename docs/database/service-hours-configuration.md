@@ -25,7 +25,7 @@ The only write allowed for this output is this design document. Table creation b
 
 ## 3. Source conflict and open decision
 
-The Project Owner decided on 26 December 2026 to use the table name `tbl_service_hours` and approved the SQL Server schema qualifier `dbo`, making the approved fully qualified name `dbo.tbl_service_hours`. This Owner decision resolves the previously recorded table-name question. It is synchronized in Project Handover Summary v67.0 §155 and Backend Development Plan v1.1 §9.
+The Project Owner decided on 26 December 2026 to use the table name `tbl_service_hours` and approved the SQL Server schema qualifier `dbo`, making the approved fully qualified name `dbo.tbl_service_hours`. This Owner decision resolves the previously recorded table-name question. It is synchronized in Project Handover Summary v69.0 §§155–157 and Backend Development Plan v1.1 §9.
 
 The BE-10-01 task instruction v1.3 also points to Roadmap REV11 and Handover v46, while the available project baseline is Roadmap REV28/Handover v66. This version mismatch is recorded and has not been silently reconciled.
 
@@ -62,7 +62,7 @@ No SQL DDL, database connection, table creation, seed data, or runtime test was 
 
 ## 7. References
 
-- Project Handover Summary v67.0 §§62.2–62.8, 64.9, and 155.
+- Project Handover Summary v69.0 §§62.2–62.8 and 155–157.
 - Backend Development Plan v1.1 §§4 and 9.
 - Development Task Backlog & Dependency Matrix FINAL v1.1: BE-10-01 and BE-10-02/03/04/05/06 dependency rows.
 - Acceptance Criteria Matrix v1.8: BE-10-01-AC01 through BE-10-01-AC03.
