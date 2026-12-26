@@ -71,6 +71,19 @@ func TestActivationOTPIssuanceAndResend(t *testing.T) {
 	if err = svc.Issue(context.Background(), id, "credential", "", "", true); err != nil || repo.issued.ResendCount != 5 || repo.issued.ResendLockedUntil == nil || !repo.issued.ResendLockedUntil.Equal(now.Add(24*time.Hour)) {
 		t.Fatal("fifth resend did not lock")
 	}
+	lockedUntil := *repo.issued.ResendLockedUntil
+	repo.state.ResendCount = repo.issued.ResendCount
+	repo.state.ResendLockedUntil = &lockedUntil
+	lastResendAt := now
+	repo.state.LastSentAt = &lastResendAt
+	now = lockedUntil.Add(-time.Nanosecond)
+	if err = svc.Issue(context.Background(), id, "credential", "", "", true); !errors.Is(err, ErrOTPResendLimited) {
+		t.Fatal("resend accepted before 24-hour lock expired")
+	}
+	now = lockedUntil
+	if err = svc.Issue(context.Background(), id, "credential", "", "", true); err != nil || repo.issued.ResendCount != 1 || repo.issued.ResendLockedUntil != nil {
+		t.Fatal("resend quota did not reset when 24-hour lock expired")
+	}
 	repo.saved = false
 	sender.err = errors.New("provider failure")
 	if err = svc.Issue(context.Background(), id, "credential", "", "", true); err == nil || repo.saved {

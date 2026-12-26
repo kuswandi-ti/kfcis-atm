@@ -72,6 +72,40 @@ func TestOTPConcurrentAttemptsCannotBypassThirdFailure(t *testing.T) {
 	}
 }
 
+func TestOTPConcurrentValidVerificationSucceedsOnce(t *testing.T) {
+	h, err := security.NewActivationOTPHasher(1, map[uint16][]byte{1: bytes.Repeat([]byte{1}, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const activationID = "623e4567-e89b-42d3-a456-426614174000"
+	const otp = "001234"
+	hash, version, err := h.Digest(activationID, otp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	repo := &lockedOTPStub{state: domain.ActivationOTPState{Hash: hash, KeyVersion: version, ExpiresAt: now.Add(time.Minute)}, status: "Active"}
+	svc, err := NewActivationOTPVerifier(repo, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var accepted atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := svc.Verify(context.Background(), activationID, "credential", otp, now); err == nil {
+				accepted.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if accepted.Load() != 1 || repo.status != "Verified" {
+		t.Fatalf("valid OTP was accepted %d times with status %s; want once and Verified", accepted.Load(), repo.status)
+	}
+}
+
 func (s *otpVerifyStub) VerifyOTP(_ context.Context, _ string, credential [sha256.Size]byte, _ time.Time, decide func(domain.ActivationOTPState) (domain.ActivationOTPDecision, error)) (bool, error) {
 	s.credentialHash = credential
 	if s.err != nil {
@@ -107,5 +141,42 @@ func TestOTPVerificationTransitions(t *testing.T) {
 	stub.err = errors.New("database failure")
 	if err = svc.Verify(context.Background(), id, "credential", "001234", now); err == nil || errors.Is(err, ErrOTPInvalid) {
 		t.Fatal("database failure was hidden")
+	}
+}
+
+func TestOTPExpiryBoundary(t *testing.T) {
+	h, err := security.NewActivationOTPHasher(1, map[uint16][]byte{1: bytes.Repeat([]byte{1}, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const activationID = "623e4567-e89b-42d3-a456-426614174000"
+	const otp = "001234"
+	hash, version, err := h.Digest(activationID, otp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiresAt := time.Date(2026, 12, 26, 4, 5, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name       string
+		now        time.Time
+		wantStatus string
+		wantErr    bool
+	}{
+		{name: "just before expiry", now: expiresAt.Add(-time.Nanosecond), wantStatus: "Verified"},
+		{name: "at expiry", now: expiresAt, wantStatus: "Expired", wantErr: true},
+		{name: "after expiry", now: expiresAt.Add(time.Nanosecond), wantStatus: "Expired", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := &otpVerifyStub{state: domain.ActivationOTPState{Hash: hash, KeyVersion: version, ExpiresAt: expiresAt}}
+			svc, err := NewActivationOTPVerifier(stub, h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = svc.Verify(context.Background(), activationID, "credential", otp, tc.now)
+			if (err != nil) != tc.wantErr || stub.decision.Status != tc.wantStatus {
+				t.Fatalf("Verify() error=%v status=%q; want error=%v status=%q", err, stub.decision.Status, tc.wantErr, tc.wantStatus)
+			}
+		})
 	}
 }
