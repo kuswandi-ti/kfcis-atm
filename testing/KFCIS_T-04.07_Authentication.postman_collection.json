@@ -1,0 +1,456 @@
+{
+  "info": {
+    "name": "KFCIS T-04.07 Authentication ? Development",
+    "description": "Synthetic data only. Populate variables locally; do not share tokens, OTPs, passwords, member data, or filled environments.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Start Activation",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/activations",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "activations"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nik\": \"{{test_nik}}\",\n  \"temporaryPassword\": \"{{temporary_password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "02 Submit Activation Email",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Activation {{activation_credential}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/activations/{{activation_id}}/email",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "activations",
+            "{{activation_id}}",
+            "email"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{test_email}}\",\n  \"temporaryPassword\": \"{{temporary_password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "03 Verify Activation OTP",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Activation {{activation_credential}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/activations/{{activation_id}}/otp/verify",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "activations",
+            "{{activation_id}}",
+            "otp",
+            "verify"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"otp\": \"{{otp}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "04 Resend Activation OTP",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Activation {{activation_credential}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/activations/{{activation_id}}/otp/resend",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "activations",
+            "{{activation_id}}",
+            "otp",
+            "resend"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "05 Get Activation Status",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Activation {{activation_credential}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/activations/{{activation_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "activations",
+            "{{activation_id}}"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "06 Complete Activation",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Activation {{activation_credential}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/activations/{{activation_id}}/complete",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "activations",
+            "{{activation_id}}",
+            "complete"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"newPassword\": \"{{new_password}}\",\n  \"confirmPassword\": \"{{new_password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "07 Login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/sessions",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "sessions"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identity\": \"{{test_nik}}\",\n  \"password\": \"{{new_password}}\",\n  \"device\": {\n    \"deviceIdentifier\": \"{{device_identifier}}\",\n    \"deviceName\": \"Postman Development\",\n    \"deviceType\": \"test\",\n    \"operatingSystem\": \"Windows\",\n    \"appVersion\": \"test\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "08 Refresh Token",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/sessions/refresh",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "sessions",
+            "refresh"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"refreshToken\": \"{{refresh_token}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "09 Validate Current Session",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/sessions/current",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "sessions",
+            "current"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "10 Get Active Devices",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/account/devices",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "account",
+            "devices"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "11 Get Device Session Status",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/account/devices/{{device_id}}/session-status",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "account",
+            "devices",
+            "{{device_id}}",
+            "session-status"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "12 Logout Device",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/account/devices/{{device_id}}/session",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "account",
+            "devices",
+            "{{device_id}}",
+            "session"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "13 Logout Other Devices",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/account/sessions/logout-others",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "account",
+            "sessions",
+            "logout-others"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "14 Logout Current Session",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/sessions/current",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "sessions",
+            "current"
+          ]
+        }
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8080/api/v1"
+    },
+    {
+      "key": "test_nik",
+      "value": ""
+    },
+    {
+      "key": "test_email",
+      "value": ""
+    },
+    {
+      "key": "temporary_password",
+      "value": ""
+    },
+    {
+      "key": "activation_id",
+      "value": ""
+    },
+    {
+      "key": "activation_credential",
+      "value": ""
+    },
+    {
+      "key": "otp",
+      "value": ""
+    },
+    {
+      "key": "new_password",
+      "value": ""
+    },
+    {
+      "key": "device_identifier",
+      "value": ""
+    },
+    {
+      "key": "device_id",
+      "value": ""
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "refresh_token",
+      "value": ""
+    }
+  ]
+}

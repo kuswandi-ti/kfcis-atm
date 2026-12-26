@@ -13,6 +13,18 @@ import (
 // fails. Address, handler, and shutdown timeout are supplied by the caller so
 // this package does not introduce unapproved operational defaults.
 func ServeHTTP(ctx context.Context, address string, handler http.Handler, shutdownTimeout time.Duration) error {
+	return serveHTTP(ctx, address, handler, shutdownTimeout, 0, 0, 0)
+}
+
+// ServeHTTPConfigured enables explicit HTTP transport and shutdown timeouts.
+func ServeHTTPConfigured(ctx context.Context, address string, handler http.Handler, shutdownTimeout, readTimeout, readHeaderTimeout, idleTimeout time.Duration) error {
+	if readTimeout <= 0 || readHeaderTimeout <= 0 || idleTimeout <= 0 {
+		return errors.New("HTTP transport timeouts must be positive")
+	}
+	return serveHTTP(ctx, address, handler, shutdownTimeout, readTimeout, readHeaderTimeout, idleTimeout)
+}
+
+func serveHTTP(ctx context.Context, address string, handler http.Handler, shutdownTimeout, readTimeout, readHeaderTimeout, idleTimeout time.Duration) error {
 	if ctx == nil {
 		return errors.New("server context is required")
 	}
@@ -31,7 +43,7 @@ func ServeHTTP(ctx context.Context, address string, handler http.Handler, shutdo
 		return fmt.Errorf("listen for HTTP server: %w", err)
 	}
 
-	server := &http.Server{Handler: handler}
+	server := &http.Server{Handler: handler, ReadTimeout: readTimeout, ReadHeaderTimeout: readHeaderTimeout, IdleTimeout: idleTimeout}
 	serveErrors := make(chan error, 1)
 	go func() {
 		serveErrors <- server.Serve(listener)

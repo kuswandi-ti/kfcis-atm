@@ -75,13 +75,56 @@ var apiRoutes = []route{
 	{OperationGetServiceAvailability, "GET /api/v1/service-hours/availability"},
 }
 
+var authenticationOperations = []Operation{
+	OperationStartActivation,
+	OperationSubmitActivationEmail,
+	OperationVerifyActivationOTP,
+	OperationResendActivationOTP,
+	OperationGetActivationStatus,
+	OperationCompleteActivation,
+	OperationLogin,
+	OperationRefreshToken,
+	OperationLogoutCurrentSession,
+	OperationValidateCurrentSession,
+	OperationGetActiveDevices,
+	OperationLogoutDevice,
+	OperationLogoutOtherDevices,
+	OperationGetDeviceSessionStatus,
+}
+
 // NewRouter registers every v1 route and requires a handler from its owning
 // feature module. Requiring handlers prevents silently exposing placeholder
 // behavior while later feature tasks are still pending.
 func NewRouter(handlers map[Operation]http.Handler) (*http.ServeMux, error) {
+	return newRouter(apiRoutes, handlers)
+}
+
+// NewAuthenticationRouter registers only the activation, authentication,
+// session, and device-session operations owned by the authentication module.
+// It is intended for staged deployment and Postman verification before all
+// other API feature handlers are available.
+func NewAuthenticationRouter(handlers map[Operation]http.Handler) (*http.ServeMux, error) {
+	return newRouter(routesForOperations(authenticationOperations), handlers)
+}
+
+func routesForOperations(operations []Operation) []route {
+	selected := make(map[Operation]struct{}, len(operations))
+	for _, operation := range operations {
+		selected[operation] = struct{}{}
+	}
+	routes := make([]route, 0, len(operations))
+	for _, item := range apiRoutes {
+		if _, ok := selected[item.operation]; ok {
+			routes = append(routes, item)
+		}
+	}
+	return routes
+}
+
+func newRouter(routes []route, handlers map[Operation]http.Handler) (*http.ServeMux, error) {
 	for operation := range handlers {
 		found := false
-		for _, item := range apiRoutes {
+		for _, item := range routes {
 			if operation == item.operation {
 				found = true
 				break
@@ -93,7 +136,7 @@ func NewRouter(handlers map[Operation]http.Handler) (*http.ServeMux, error) {
 	}
 
 	mux := http.NewServeMux()
-	for _, item := range apiRoutes {
+	for _, item := range routes {
 		handler, ok := handlers[item.operation]
 		if !ok || handler == nil {
 			return nil, fmt.Errorf("register API routes: missing handler for %s", item.operation)

@@ -57,7 +57,11 @@ func TestServeHTTPReturnsListenFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reserve server address: %v", err)
 	}
-	defer listener.Close()
+	defer func() {
+		if err := listener.Close(); err != nil {
+			t.Errorf("close reserved listener: %v", err)
+		}
+	}()
 
 	err = ServeHTTP(context.Background(), listener.Addr().String(), http.NotFoundHandler(), time.Second)
 	if err == nil {
@@ -160,7 +164,9 @@ func TestServeHTTPReturnsShutdownTimeout(t *testing.T) {
 		defer close(requestDone)
 		response, _ := testHTTPClient().Get("http://" + address)
 		if response != nil {
-			response.Body.Close()
+			if err := response.Body.Close(); err != nil {
+				t.Errorf("close response body: %v", err)
+			}
 		}
 	}()
 	select {
@@ -211,7 +217,9 @@ func waitForTCPServer(t *testing.T, address string) {
 	for time.Now().Before(deadline) {
 		connection, err := net.DialTimeout("tcp", address, 50*time.Millisecond)
 		if err == nil {
-			connection.Close()
+			if err := connection.Close(); err != nil {
+				t.Errorf("close readiness connection: %v", err)
+			}
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -234,7 +242,9 @@ func waitForListenerShutdown(t *testing.T, address string, serverDone <-chan err
 		if err != nil {
 			return
 		}
-		connection.Close()
+		if err := connection.Close(); err != nil {
+			t.Errorf("close listener probe: %v", err)
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("server listener remained open while shutdown was pending")

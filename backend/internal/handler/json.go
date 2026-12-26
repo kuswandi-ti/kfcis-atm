@@ -67,6 +67,11 @@ func WriteError(w http.ResponseWriter, status int, apiError APIError) error {
 	if apiError.Code == "" || apiError.Message == "" {
 		return errors.New("API error code and message are required")
 	}
+	// The response header is set by request tracing before any handler or limiter.
+	// Use that same ID even when an endpoint supplies an older correlation value.
+	if requestID := w.Header().Get("X-Request-ID"); requestID != "" {
+		apiError.RequestID = requestID
+	}
 	return writeJSON(w, status, errorEnvelope{Error: apiError})
 }
 

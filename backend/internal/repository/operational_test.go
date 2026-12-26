@@ -15,15 +15,15 @@ import (
 type fixtureConnector struct{ state *fixtureState }
 
 func (c fixtureConnector) Connect(context.Context) (driver.Conn, error) {
-	return fixtureConn{state: c.state}, nil
+	return fixtureConn(c), nil
 }
 
-func (c fixtureConnector) Driver() driver.Driver { return fixtureDriver{state: c.state} }
+func (c fixtureConnector) Driver() driver.Driver { return fixtureDriver(c) }
 
 type fixtureDriver struct{ state *fixtureState }
 
 func (d fixtureDriver) Open(string) (driver.Conn, error) {
-	return fixtureConn{state: d.state}, nil
+	return fixtureConn(d), nil
 }
 
 type fixtureConn struct{ state *fixtureState }

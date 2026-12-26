@@ -3,12 +3,12 @@
 **Task:** BE-10-01 — Define Service Hours Configuration Table
 **Required Output:** Service Hours Configuration Table Schema Specification
 **Output path:** `docs/database/service-hours-configuration.md`
-**Status:** Schema design approved by the Project Owner; physical table not created.
+**Status:** Schema design approved by the Project Owner; physical table created in Development on 26 December 2026.
 **Decision date:** 26 December 2026
 
 ## 1. Scope and status boundary
 
-The Project Owner approved this output name and path and directed BE-10-01 to define the table schema only. AC01 and AC03 remain blocked pending canonical reconciliation. This document records the Owner-approved logical schema; it does not create a database object, add runtime loading/validation, or declare the task complete.
+The Project Owner approved this output name and path and directed BE-10-01 to define the table schema only. AC01 and AC03 remain blocked pending canonical reconciliation. The approved migration subsequently created the physical Development table; this does not declare BE-10-01 complete.
 
 The only write allowed for this output is this design document. Table creation belongs to BE-10-02. Configuration data preparation and repository/runtime validation belong to their separately tracked tasks.
 
@@ -58,7 +58,7 @@ The exact AC wording below is copied from Acceptance Criteria Matrix v1.8; no wo
 | BE-10-01-AC02 | Credential, secret, dan nilai sensitif tidak di-hardcode atau dicatat ke log; contoh konfigurasi tidak berisi secret aktif. | **Not Run** — no runtime source/config/log change is part of this design-only output. |
 | BE-10-01-AC03 | Konfigurasi valid diterima dan konfigurasi wajib yang hilang/tidak valid menghasilkan error yang jelas dan dapat diuji. | **Blocked** — runtime validation/error behavior is outside the Owner-approved schema-only scope and requires canonical AC reconciliation. |
 
-No SQL DDL, database connection, table creation, seed data, or runtime test was performed for this document. The type/key/constraint choices are approved as schema design; physical creation and permission provisioning remain outside BE-10-01.
+BE-10-01 was a design-only output. The Project Owner subsequently approved and the team applied the table migration in Development on 26 December 2026. Metadata verified the table, primary key, and two check constraints; no rows or grants were added. This does not establish BE-10-01 acceptance or Production deployment.
 
 ## 7. References
 

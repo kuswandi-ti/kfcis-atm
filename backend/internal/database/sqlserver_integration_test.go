@@ -60,7 +60,11 @@ ORDER BY table_permissions.TableName;`
 	if err != nil {
 		t.Fatal("operational table permission metadata check failed; details suppressed")
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			t.Errorf("close permission metadata rows: %v", err)
+		}
+	}()
 
 	checked := 0
 	for rows.Next() {

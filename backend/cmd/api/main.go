@@ -1,10 +1,18 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/kuswandi-ti/kfcis-atm/backend/internal/app"
+	"github.com/kuswandi-ti/kfcis-atm/backend/internal/config"
+	"github.com/kuswandi-ti/kfcis-atm/backend/internal/database"
+	"github.com/kuswandi-ti/kfcis-atm/backend/internal/repository"
+	"github.com/kuswandi-ti/kfcis-atm/backend/internal/service"
 )
 
 func main() {
@@ -12,10 +20,16 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: &logLevel})).
 		With("service", "kfcis-atm", "log_type", "operational")
 
+	if err := run(logger, &logLevel); err != nil {
+		logger.Error("application stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger, logLevel *slog.LevelVar) error {
 	application, err := app.New()
 	if err != nil {
-		logger.Error("application initialization failed", "error", err)
-		os.Exit(1)
+		return errors.New("application initialization failed")
 	}
 	defer func() {
 		if err := application.Close(); err != nil {
@@ -25,7 +39,57 @@ func main() {
 
 	logLevel.Set(application.LogLevel())
 	if !application.DatabaseReadyAtStartup() {
-		logger.Warn("database unavailable at startup; database-dependent operations may fail")
+		return errors.New("development database unavailable at startup")
 	}
-	logger.Info("application configuration loaded", "environment", application.Environment())
+	checkCtx, cancel := context.WithTimeout(context.Background(), application.DatabaseConfig().ConnectTimeout)
+	err = database.RequireNonAdmin(checkCtx, application.Database())
+	cancel()
+	if err != nil {
+		if application.Environment() == "development" && errors.Is(err, database.ErrAdministrativePrincipal) {
+			logger.Warn("owner-approved development exception: database principal is administrative and audit permissions are not append-only")
+		} else {
+			return err
+		}
+	}
+	cfg, err := config.LoadAuthenticationHTTPConfig()
+	if err != nil {
+		return errors.New("authentication HTTP configuration invalid")
+	}
+	router, err := app.DevelopmentAuthenticationHandler(application, cfg.RequestTimeout)
+	if err != nil {
+		return errors.New("authentication configuration invalid")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	interval, err := config.LoadOTPRetentionInterval()
+	if err != nil {
+		return errors.New("OTP retention configuration invalid")
+	}
+	retentionRepository, err := repository.NewOTPRetentionRepository(application.Database())
+	if err != nil {
+		return errors.New("OTP retention repository unavailable")
+	}
+	retention, err := service.NewOTPRetention(retentionRepository, application.DatabaseConfig().QueryTimeout)
+	if err != nil {
+		return errors.New("OTP retention unavailable")
+	}
+	maintenanceDone := make(chan error, 1)
+	go func() {
+		err := retention.Run(ctx, interval)
+		maintenanceDone <- err
+		if err != nil {
+			stop()
+		}
+	}()
+	logger.Info("development authentication listener starting", "environment", application.Environment(), "address", application.HTTPAddress())
+	err = app.ServeHTTPConfigured(ctx, application.HTTPAddress(), router, cfg.ShutdownTimeout, cfg.RequestTimeout, cfg.ReadHeaderTimeout, cfg.IdleTimeout)
+	stop()
+	maintenanceErr := <-maintenanceDone
+	if maintenanceErr != nil {
+		return errors.New("OTP retention maintenance stopped unexpectedly")
+	}
+	if err != nil {
+		return errors.New("authentication listener stopped unexpectedly")
+	}
+	return nil
 }
