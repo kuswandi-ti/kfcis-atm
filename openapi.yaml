@@ -1,0 +1,1003 @@
+openapi: 3.1.0
+info:
+  title: KFCIS Mobile App API
+  description: REST API untuk Mobile App ATM Koperasi.
+  version: 1.0.0
+servers:
+- url: https://{serverHost}/api/v1
+  description: Placeholder; ganti setelah environment, deployment, dan Cloudflare Tunnel ditetapkan.
+  variables:
+    serverHost:
+      default: example.invalid
+      description: Hostname API yang akan ditetapkan.
+tags:
+- name: Activation
+- name: Authentication & Session
+- name: Password Reset
+- name: Account Management
+- name: Device Management
+- name: Dashboard
+- name: Savings
+- name: Savings Mutations
+- name: Loans
+- name: Service Hours
+paths:
+  /activations:
+    post:
+      tags:
+      - Activation
+      summary: Start Activation
+      operationId: startActivation
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartActivationRequest'
+  /activations/{activationId}/email:
+    post:
+      tags:
+      - Activation
+      summary: Submit Activation Email
+      operationId: submitActivationEmail
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - ActivationAuth: []
+      parameters:
+      - name: activationId
+        in: path
+        required: true
+        description: ID proses aktivasi; bukan Activation Credential. Format dan panjang identifier belum ditetapkan.
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitActivationEmailRequest'
+  /activations/{activationId}/otp/verify:
+    post:
+      tags:
+      - Activation
+      summary: Verify Activation OTP
+      operationId: verifyActivationOtp
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - ActivationAuth: []
+      parameters:
+      - name: activationId
+        in: path
+        required: true
+        description: ID proses aktivasi; bukan Activation Credential. Format dan panjang identifier belum ditetapkan.
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyActivationOtpRequest'
+  /activations/{activationId}/otp/resend:
+    post:
+      tags:
+      - Activation
+      summary: Resend Activation OTP
+      operationId: resendActivationOtp
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - ActivationAuth: []
+      parameters:
+      - name: activationId
+        in: path
+        required: true
+        description: ID proses aktivasi; bukan Activation Credential. Format dan panjang identifier belum ditetapkan.
+        schema:
+          type: string
+  /activations/{activationId}:
+    get:
+      tags:
+      - Activation
+      summary: Get Activation Status
+      operationId: getActivationStatus
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - ActivationAuth: []
+      parameters:
+      - name: activationId
+        in: path
+        required: true
+        description: ID proses aktivasi; bukan Activation Credential. Format dan panjang identifier belum ditetapkan.
+        schema:
+          type: string
+  /activations/{activationId}/complete:
+    post:
+      tags:
+      - Activation
+      summary: Complete Activation
+      operationId: completeActivation
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - ActivationAuth: []
+      parameters:
+      - name: activationId
+        in: path
+        required: true
+        description: ID proses aktivasi; bukan Activation Credential. Format dan panjang identifier belum ditetapkan.
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteActivationRequest'
+  /sessions:
+    post:
+      tags:
+      - Authentication & Session
+      summary: Login
+      operationId: login
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+  /sessions/refresh:
+    post:
+      tags:
+      - Authentication & Session
+      summary: Refresh Token
+      operationId: refreshToken
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+  /sessions/current:
+    delete:
+      tags:
+      - Authentication & Session
+      summary: Logout Current Session
+      operationId: logoutCurrentSession
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+    get:
+      tags:
+      - Authentication & Session
+      summary: Validate Current Session
+      operationId: validateCurrentSession
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+  /password-resets:
+    post:
+      tags:
+      - Password Reset
+      summary: Request Password Reset
+      operationId: requestPasswordReset
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestPasswordResetRequest'
+  /password-resets/validate-token:
+    post:
+      tags:
+      - Password Reset
+      summary: Validate Password Reset Token
+      operationId: validatePasswordResetToken
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - PasswordResetAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValidatePasswordResetTokenRequest'
+  /password-resets/complete:
+    post:
+      tags:
+      - Password Reset
+      summary: Complete Password Reset
+      operationId: completePasswordReset
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - PasswordResetAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompletePasswordResetRequest'
+  /password-resets/{resetRequestId}:
+    get:
+      tags:
+      - Password Reset
+      summary: Get Password Reset Status
+      operationId: getPasswordResetStatus
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - PasswordResetAuth: []
+      parameters:
+      - name: resetRequestId
+        in: path
+        required: true
+        description: ID permintaan reset password. Format dan panjang identifier belum ditetapkan.
+        schema:
+          type: string
+  /account:
+    get:
+      tags:
+      - Account Management
+      summary: Get Account Information
+      operationId: getAccountInformation
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+  /account/password:
+    post:
+      tags:
+      - Account Management
+      summary: Change Password
+      operationId: changePassword
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+  /account/devices:
+    get:
+      tags:
+      - Device Management
+      summary: Get Active Devices
+      operationId: getActiveDevices
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+  /account/devices/{deviceId}/session:
+    delete:
+      tags:
+      - Device Management
+      summary: Logout Device
+      operationId: logoutDevice
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: deviceId
+        in: path
+        required: true
+        description: ID perangkat. Format dan panjang identifier belum ditetapkan.
+        schema:
+          type: string
+  /account/sessions/logout-others:
+    post:
+      tags:
+      - Device Management
+      summary: Logout Other Devices
+      operationId: logoutOtherDevices
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+  /account/devices/{deviceId}/session-status:
+    get:
+      tags:
+      - Device Management
+      summary: Get Device Session Status
+      operationId: getDeviceSessionStatus
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: deviceId
+        in: path
+        required: true
+        description: ID perangkat. Format dan panjang identifier belum ditetapkan.
+        schema:
+          type: string
+  /dashboard/summary:
+    get:
+      tags:
+      - Dashboard
+      summary: Get Dashboard Summary
+      operationId: getDashboardSummary
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+  /savings/summary:
+    get:
+      tags:
+      - Savings
+      summary: Get Savings Summary
+      operationId: getSavingsSummary
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+  /savings/mutations:
+    get:
+      tags:
+      - Savings Mutations
+      summary: Get Savings Mutations
+      operationId: getSavingsMutations
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: month
+        in: query
+        required: false
+        description: Bulan transaksi. Default bulan berjalan; bulan sebelumnya diperbolehkan; bulan mendatang tidak
+          diperbolehkan.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 12
+      - name: year
+        in: query
+        required: false
+        description: Tahun transaksi. Aturan validasi tahun mengikuti kontrak dan pemeriksaan bulan berjalan.
+        schema:
+          type: integer
+      - name: pageSize
+        in: query
+        required: false
+        description: Jumlah item per halaman.
+        schema:
+          type: integer
+          default: 20
+          minimum: 1
+          maximum: 100
+      - name: cursor
+        in: query
+        required: false
+        description: Cursor opaque yang diterbitkan backend.
+        schema:
+          type: string
+  /loans:
+    get:
+      tags:
+      - Loans
+      summary: Get Loans
+      operationId: getLoans
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: filter
+        in: query
+        required: false
+        description: Filter daftar pinjaman.
+        schema:
+          type: string
+          enum:
+          - All
+          - Active
+          - PaidOff
+          default: All
+      - name: pageSize
+        in: query
+        required: false
+        description: Jumlah item per halaman.
+        schema:
+          type: integer
+          default: 20
+          minimum: 1
+          maximum: 100
+      - name: cursor
+        in: query
+        required: false
+        description: Cursor opaque yang diterbitkan backend.
+        schema:
+          type: string
+  /loans/{loanId}:
+    get:
+      tags:
+      - Loans
+      summary: Get Loan Details
+      operationId: getLoanDetails
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: loanId
+        in: path
+        required: true
+        description: ID pinjaman. Format dan panjang identifier belum ditetapkan.
+        schema:
+          type: string
+  /loans/{loanId}/installments:
+    get:
+      tags:
+      - Loans
+      summary: Get Loan Installments
+      operationId: getLoanInstallments
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: loanId
+        in: path
+        required: true
+        description: ID pinjaman. Format dan panjang identifier belum ditetapkan.
+        schema:
+          type: string
+      - name: filter
+        in: query
+        required: false
+        description: Filter cicilan. Nilai enum harus persis sesuai kontrak.
+        schema:
+          type: string
+          enum:
+          - All
+          - Paid
+          - Unpaid
+  /service-hours:
+    get:
+      tags:
+      - Service Hours
+      summary: Get Service Status & Hours
+      operationId: getServiceStatusAndHours
+      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
+        Investigation.
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security: []
+  /service-hours/availability:
+    get:
+      tags:
+      - Service Hours
+      summary: Get Service Availability
+      operationId: getServiceAvailability
+      description: Memeriksa availability untuk kelompok layanan yang diminta. Nilai serviceCode dibatasi pada enum kontrak.
+      parameters:
+      - name: serviceCode
+        in: query
+        required: true
+        description: Kelompok operasi yang diperiksa.
+        schema:
+          type: string
+          enum:
+          - login
+          - member-data
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        default:
+          $ref: '#/components/responses/StandardError'
+      security: []
+components:
+  schemas:
+    StartActivationRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - nik
+      properties:
+        nik:
+          type: string
+          description: Nomor Induk Karyawan (NIK), bukan NIK KTP.
+    SubmitActivationEmailRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - email
+      properties:
+        email:
+          type: string
+          format: email
+    VerifyActivationOtpRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - otp
+      properties:
+        otp:
+          type: string
+          pattern: ^\d{6}$
+          description: OTP enam digit numerik.
+    CompleteActivationRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - newPassword
+      - confirmPassword
+      properties:
+        newPassword:
+          type: string
+          minLength: 8
+          description: Minimal 8 karakter; tanpa spasi dan karakter khusus.
+        confirmPassword:
+          type: string
+          minLength: 8
+          description: Harus sama persis dengan newPassword.
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - identity
+      - password
+      properties:
+        identity:
+          type: string
+          description: NIK atau email.
+        password:
+          type: string
+    RefreshTokenRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - refreshToken
+      properties:
+        refreshToken:
+          type: string
+          writeOnly: true
+    RequestPasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - email
+      properties:
+        email:
+          type: string
+          format: email
+    ValidatePasswordResetTokenRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - token
+      properties:
+        token:
+          type: string
+          writeOnly: true
+    CompletePasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - token
+      - newPassword
+      - confirmPassword
+      properties:
+        token:
+          type: string
+          writeOnly: true
+        newPassword:
+          type: string
+          minLength: 8
+          description: Minimal 8 karakter; tanpa spasi dan karakter khusus.
+        confirmPassword:
+          type: string
+          minLength: 8
+          description: Harus sama persis dengan newPassword.
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - currentPassword
+      - newPassword
+      - confirmPassword
+      properties:
+        currentPassword:
+          type: string
+          writeOnly: true
+        newPassword:
+          type: string
+          minLength: 8
+          description: Minimal 8 karakter; tanpa spasi dan karakter khusus.
+        confirmPassword:
+          type: string
+          minLength: 8
+          description: Harus sama persis dengan newPassword.
+    SuccessEnvelope:
+      type: object
+      required:
+      - data
+      additionalProperties: false
+      properties:
+        data:
+          type: [object, array, "null"]
+          description: Payload operasi; dapat berupa object, array, atau null sesuai jenis hasil endpoint. Properti spesifik endpoint yang belum terkonfirmasi tidak direka.
+          additionalProperties: true
+        meta:
+          type: object
+          description: Metadata pendukung bila diperlukan.
+          additionalProperties: true
+    ErrorDetail:
+      type: object
+      description: Rincian error yang aman; bentuk field spesifik belum ditetapkan.
+      additionalProperties: true
+    ErrorObject:
+      type: object
+      required:
+      - code
+      - message
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum:
+          - INVALID_REQUEST
+          - VALIDATION_ERROR
+          - INVALID_CREDENTIALS
+          - SESSION_EXPIRED
+          - SESSION_INVALID
+          - ACCESS_DENIED
+          - MEMBER_INACTIVE
+          - RESOURCE_NOT_FOUND
+          - RATE_LIMIT_EXCEEDED
+          - SERVICE_CLOSED
+          - SERVICE_UNAVAILABLE
+          - INTERNAL_ERROR
+          - DATABASE_ERROR
+          - UPSTREAM_TIMEOUT
+        message:
+          type: string
+          description: Pesan aman dalam Bahasa Indonesia.
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/ErrorDetail'
+        requestId:
+          type: string
+        retryable:
+          type: boolean
+    ErrorResponse:
+      type: object
+      required:
+      - error
+      additionalProperties: false
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorObject'
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: 'Authorization: Bearer <access_token>.'
+    ActivationAuth:
+      type: http
+      scheme: Activation
+      description: 'Authorization: Activation <activation_credential>.'
+    PasswordResetAuth:
+      type: http
+      scheme: PasswordReset
+      description: 'Authorization: PasswordReset <password_reset_token>.'
+  responses:
+    Success:
+      description: Request berhasil.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SuccessEnvelope'
+    StandardError:
+      description: Error response standar. HTTP status dan application error code spesifik mengikuti pemetaan endpoint
+        yang perlu ditetapkan tanpa asumsi.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            ValidationError:
+              summary: ValidationError
+              value:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Data yang Anda masukkan tidak valid.
+                  requestId: req-example
+                  retryable: false
+            InvalidCredentials:
+              summary: InvalidCredentials
+              value:
+                error:
+                  code: INVALID_CREDENTIALS
+                  message: Identitas atau kata sandi tidak valid.
+                  requestId: req-example
+                  retryable: false
+            SessionExpired:
+              summary: SessionExpired
+              value:
+                error:
+                  code: SESSION_EXPIRED
+                  message: Sesi Anda telah berakhir. Silakan login kembali.
+                  requestId: req-example
+                  retryable: false
+            AccessDenied:
+              summary: AccessDenied
+              value:
+                error:
+                  code: ACCESS_DENIED
+                  message: Anda tidak memiliki izin untuk melakukan tindakan ini.
+                  requestId: req-example
+                  retryable: false
+            ResourceNotFound:
+              summary: ResourceNotFound
+              value:
+                error:
+                  code: RESOURCE_NOT_FOUND
+                  message: Data yang diminta tidak ditemukan.
+                  requestId: req-example
+                  retryable: false
+            RateLimitExceeded:
+              summary: RateLimitExceeded
+              value:
+                error:
+                  code: RATE_LIMIT_EXCEEDED
+                  message: Terlalu banyak permintaan. Silakan coba kembali nanti.
+                  requestId: req-example
+                  retryable: true
+            ServiceClosed:
+              summary: ServiceClosed
+              value:
+                error:
+                  code: SERVICE_CLOSED
+                  message: Layanan koperasi sedang tutup.
+                  requestId: req-example
+                  retryable: false
+            ServiceUnavailable:
+              summary: ServiceUnavailable
+              value:
+                error:
+                  code: SERVICE_UNAVAILABLE
+                  message: Layanan sementara tidak tersedia. Silakan coba kembali nanti.
+                  requestId: req-example
+                  retryable: true
+            InternalError:
+              summary: InternalError
+              value:
+                error:
+                  code: INTERNAL_ERROR
+                  message: Terjadi kesalahan pada sistem. Silakan coba kembali nanti.
+                  requestId: req-example
+                  retryable: true
+            UpstreamTimeout:
+              summary: UpstreamTimeout
+              value:
+                error:
+                  code: UPSTREAM_TIMEOUT
+                  message: Layanan tidak merespons tepat waktu. Silakan coba kembali.
+                  requestId: req-example
+                  retryable: true
+    BadRequest:
+      description: Format request atau parameter tidak valid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Credential atau session tidak valid/expired.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Tidak memiliki izin atau akses ditolak.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource tidak ditemukan.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Konflik dengan kondisi resource saat ini.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UnprocessableContent:
+      description: Nilai request tidak memenuhi aturan validasi.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    TooManyRequests:
+      description: Batas permintaan terlampaui.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InternalServerError:
+      description: Kesalahan internal backend.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    BadGateway:
+      description: Gangguan komunikasi upstream.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServiceUnavailable:
+      description: Layanan sementara tidak tersedia.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    GatewayTimeout:
+      description: Upstream tidak merespons tepat waktu.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+security:
+- BearerAuth: []
