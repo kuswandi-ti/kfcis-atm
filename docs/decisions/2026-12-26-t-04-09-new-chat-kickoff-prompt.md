@@ -15,8 +15,8 @@ Mulai dengan pemeriksaan read-only. Ikuti AGENTS.md, WORKFLOW.md, CODING_STANDAR
 
 Baseline yang harus diverifikasi langsung:
 - Roadmap aktif: REV32, file `02_Project_Baselines\Master_Project_Development_Roadmap_KFCIS_REV32_T-04.08_COMPLETED.xlsx`.
-- Handover aktif yang direncanakan: v73.0 setelah update T-04.08; verifikasi file terbaru di folder sumber.
-- Manifest aktif yang direncanakan: v55.0 setelah update T-04.08; verifikasi file terbaru di folder sumber.
+- Handover aktif: `Project_Handover_Summary_KFCIS_v73.0_T-04.08_COMPLETED.md`; tetap verifikasi file terbaru di folder sumber.
+- Manifest aktif: `KFCIS_Documentation_Baseline_Manifest_v55.0_T-04.08_COMPLETED.md`; tetap verifikasi file terbaru di folder sumber.
 - T-04.08 diterima dan Completed pada Roadmap REV32. Jangan mengubah status T-04.08, T-04.07, atau T-04.06.
 - T-04.09 belum dimulai pada REV32. Jangan menganggap implementasi hanya karena kontrak API atau task BE terkait ada.
 - T-04.07 adalah dependency Roadmap T-04.09; verifikasi status dan bukti penerimaannya. Jangan menambahkan T-04.08 sebagai dependency tanpa sumber/keputusan kanonis.
