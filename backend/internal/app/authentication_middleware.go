@@ -59,10 +59,10 @@ func BearerAuthentication(next http.Handler, validator accessSessionValidator) (
 				writeSessionInvalid(w)
 			} else if errors.Is(err, domain.ErrMemberInactive) {
 				retryable := false
-				_ = handler.WriteError(w, http.StatusForbidden, handler.APIError{Code: "MEMBER_INACTIVE", Message: "Keanggotaan Anda tidak aktif.", Retryable: &retryable})
+				_ = handler.WriteFailure(w, err, http.StatusForbidden, handler.APIError{Code: "MEMBER_INACTIVE", Message: "Keanggotaan Anda tidak aktif.", Retryable: &retryable})
 			} else {
 				status, value := handler.NewServiceUnavailableError("")
-				_ = handler.WriteError(w, status, value)
+				_ = handler.WriteFailure(w, err, status, value)
 			}
 			return
 		}

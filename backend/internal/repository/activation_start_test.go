@@ -42,7 +42,13 @@ func (c *activationTestConn) Begin() (driver.Tx, error) {
 func (c *activationTestConn) BeginTx(context.Context, driver.TxOptions) (driver.Tx, error) {
 	return c.Begin()
 }
-func (c *activationTestConn) QueryContext(_ context.Context, q string, _ []driver.NamedValue) (driver.Rows, error) {
+func (c *activationTestConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
+	if strings.Contains(q, "OUTPUT INSERTED.AuditEventID") && len(args) == 7 {
+		if _, err := c.ExecContext(ctx, q, args); err != nil {
+			return nil, err
+		}
+		return auditFixtureRows(int64(len(c.state.statements)), args[0].Value.(string), args[4].Value.(string), args[5].Value, args[6].Value), nil
+	}
 	switch {
 	case strings.Contains(q, "SELECT a.NIK,a.PasswordHash"):
 		hash, version := driver.Value("stored-hash"), driver.Value(int64(1))

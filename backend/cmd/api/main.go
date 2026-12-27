@@ -17,8 +17,7 @@ import (
 
 func main() {
 	var logLevel slog.LevelVar
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: &logLevel})).
-		With("service", "kfcis-atm", "log_type", "operational")
+	logger := app.NewLogger(os.Stderr, &logLevel, "")
 
 	if err := run(logger, &logLevel); err != nil {
 		logger.Error("application stopped", "error", err)
@@ -31,6 +30,7 @@ func run(logger *slog.Logger, logLevel *slog.LevelVar) error {
 	if err != nil {
 		return errors.New("application initialization failed")
 	}
+	logger = logger.With("environment", application.Environment())
 	defer func() {
 		if err := application.Close(); err != nil {
 			logger.Error("application database handle close failed")
@@ -38,6 +38,7 @@ func run(logger *slog.Logger, logLevel *slog.LevelVar) error {
 	}()
 
 	logLevel.Set(application.LogLevel())
+	auditSink := app.NewAuthenticationAuditSink(os.Stderr, logLevel, application.Environment())
 	if !application.DatabaseReadyAtStartup() {
 		return errors.New("development database unavailable at startup")
 	}
@@ -55,7 +56,7 @@ func run(logger *slog.Logger, logLevel *slog.LevelVar) error {
 	if err != nil {
 		return errors.New("authentication HTTP configuration invalid")
 	}
-	router, err := app.DevelopmentAuthenticationHandler(application, cfg.RequestTimeout)
+	router, err := app.DevelopmentAuthenticationHandlerWithAudit(application, cfg.RequestTimeout, auditSink, logger)
 	if err != nil {
 		return errors.New("authentication configuration invalid")
 	}
@@ -65,7 +66,7 @@ func run(logger *slog.Logger, logLevel *slog.LevelVar) error {
 	if err != nil {
 		return errors.New("OTP retention configuration invalid")
 	}
-	retentionRepository, err := repository.NewOTPRetentionRepository(application.Database())
+	retentionRepository, err := repository.NewOTPRetentionRepository(application.Database(), auditSink)
 	if err != nil {
 		return errors.New("OTP retention repository unavailable")
 	}
@@ -81,8 +82,8 @@ func run(logger *slog.Logger, logLevel *slog.LevelVar) error {
 			stop()
 		}
 	}()
-	logger.Info("development authentication listener starting", "environment", application.Environment(), "address", application.HTTPAddress())
-	err = app.ServeHTTPConfigured(ctx, application.HTTPAddress(), router, cfg.ShutdownTimeout, cfg.RequestTimeout, cfg.ReadHeaderTimeout, cfg.IdleTimeout)
+	logger.Info("development authentication listener starting", "address", application.HTTPAddress())
+	err = app.ServeHTTPConfigured(ctx, application.HTTPAddress(), router, cfg.ShutdownTimeout, cfg.RequestTimeout, cfg.ReadHeaderTimeout, cfg.IdleTimeout, logger)
 	stop()
 	maintenanceErr := <-maintenanceDone
 	if maintenanceErr != nil {

@@ -28,7 +28,62 @@ tags:
 - name: Savings Mutations
 - name: Loans
 - name: Service Hours
+- name: Health
 paths:
+  /health/live:
+    get:
+      tags: [Health]
+      summary: Check Process Liveness
+      operationId: getHealthLiveness
+      description: >-
+        Operasi khusus composition Development untuk peer koneksi loopback.
+        Tanpa Bearer/session; forwarding headers tidak dipercaya. Mengembalikan
+        alive tanpa mengakses database atau dependency lain. Tidak mengikuti
+        limiter autentikasi atau jam layanan; tetap memakai request ID, access
+        logging, recovery, dan Cache-Control no-store. Method selain GET,
+        termasuk HEAD, ditolak 405 dengan Allow GET setelah pemeriksaan peer.
+        Endpoint tidak tersedia ketika proses berhenti; tidak mengubah kebijakan
+        startup/maintenance atau menetapkan monitoring/deployment Production.
+      security: []
+      responses:
+        '200':
+          $ref: '#/components/responses/HealthLiveness'
+        '403':
+          $ref: '#/components/responses/HealthForbidden'
+        '405':
+          $ref: '#/components/responses/HealthMethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/HealthInternalError'
+  /health/ready:
+    get:
+      tags: [Health]
+      summary: Check Current Database Connectivity
+      operationId: getHealthReadiness
+      description: >-
+        Operasi khusus composition Development untuk peer koneksi loopback.
+        Tanpa Bearer/session; forwarding headers tidak dipercaya. Setiap GET
+        menjalankan tepat satu PingContext pada shared database handle tanpa
+        query bisnis, cache, atau retry. Timeout adalah minimum DB_CONNECT_TIMEOUT
+        dan AUTH_REQUEST_TIMEOUT, mengikuti deadline/cancellation request.
+        Berhasil hanya membuktikan konektivitas SQL saat probe, bukan kesiapan
+        seluruh fitur, schema, permission, email, atau Cloudflare. Gagal/timeout
+        menghasilkan 503 SERVICE_UNAVAILABLE tanpa detail internal. Di luar
+        limiter autentikasi/jam layanan; tetap memakai request ID, access logging,
+        recovery, dan Cache-Control no-store. Method selain GET termasuk HEAD
+        ditolak 405 dengan Allow GET setelah pemeriksaan peer. Endpoint tidak
+        tersedia ketika proses berhenti; kebijakan startup/maintenance tetap.
+      security: []
+      responses:
+        '200':
+          $ref: '#/components/responses/HealthReadiness'
+        '403':
+          $ref: '#/components/responses/HealthForbidden'
+        '405':
+          $ref: '#/components/responses/HealthMethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/HealthInternalError'
+        '503':
+          $ref: '#/components/responses/HealthUnavailable'
   /activations:
     post:
       tags:
@@ -656,7 +711,34 @@ paths:
           $ref: '#/components/responses/StandardError'
       security: []
 components:
+  headers:
+    HealthCacheControl:
+      description: Hasil health tidak disimpan cache.
+      schema:
+        type: string
+        enum: [no-store]
+    HealthRequestID:
+      description: UUID v4 kanonis dari request tracing; sama dengan error.requestId pada response gagal.
+      schema:
+        type: string
+        format: uuid
   schemas:
+    HealthLivenessData:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [alive]
+    HealthReadinessData:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ready]
     StartActivationRequest:
       type: object
       additionalProperties: false
@@ -1023,6 +1105,93 @@ components:
       scheme: PasswordReset
       description: 'Authorization: PasswordReset <password_reset_token>.'
   responses:
+    HealthLiveness:
+      description: API dapat memproses HTTP; tidak memeriksa dependency.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/HealthCacheControl'
+        X-Request-ID:
+          $ref: '#/components/headers/HealthRequestID'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/SuccessEnvelope'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/HealthLivenessData'
+          example:
+            data:
+              status: alive
+    HealthReadiness:
+      description: PingContext pada request saat ini berhasil sebelum deadline.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/HealthCacheControl'
+        X-Request-ID:
+          $ref: '#/components/headers/HealthRequestID'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/SuccessEnvelope'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/HealthReadinessData'
+          example:
+            data:
+              status: ready
+    HealthForbidden:
+      description: ACCESS_DENIED; peer koneksi bukan loopback atau alamat peer tidak valid. Tidak menjalankan probe.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/HealthCacheControl'
+        X-Request-ID:
+          $ref: '#/components/headers/HealthRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    HealthMethodNotAllowed:
+      description: INVALID_REQUEST; hanya GET yang didukung, termasuk penolakan HEAD. Tidak menjalankan probe.
+      headers:
+        Allow:
+          description: Method health yang didukung.
+          schema:
+            type: string
+            enum: [GET]
+        Cache-Control:
+          $ref: '#/components/headers/HealthCacheControl'
+        X-Request-ID:
+          $ref: '#/components/headers/HealthRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    HealthInternalError:
+      description: INTERNAL_ERROR; panic menghasilkan response aman sebelum final header terkirim.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/HealthCacheControl'
+        X-Request-ID:
+          $ref: '#/components/headers/HealthRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    HealthUnavailable:
+      description: SERVICE_UNAVAILABLE; ping gagal, timeout, atau request dibatalkan. Tidak mengungkap penyebab internal.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/HealthCacheControl'
+        X-Request-ID:
+          $ref: '#/components/headers/HealthRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     Success:
       description: Request berhasil.
       content:

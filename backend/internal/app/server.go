@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -13,18 +14,18 @@ import (
 // fails. Address, handler, and shutdown timeout are supplied by the caller so
 // this package does not introduce unapproved operational defaults.
 func ServeHTTP(ctx context.Context, address string, handler http.Handler, shutdownTimeout time.Duration) error {
-	return serveHTTP(ctx, address, handler, shutdownTimeout, 0, 0, 0)
+	return serveHTTP(ctx, address, handler, shutdownTimeout, 0, 0, 0, nil)
 }
 
 // ServeHTTPConfigured enables explicit HTTP transport and shutdown timeouts.
-func ServeHTTPConfigured(ctx context.Context, address string, handler http.Handler, shutdownTimeout, readTimeout, readHeaderTimeout, idleTimeout time.Duration) error {
+func ServeHTTPConfigured(ctx context.Context, address string, handler http.Handler, shutdownTimeout, readTimeout, readHeaderTimeout, idleTimeout time.Duration, loggers ...*slog.Logger) error {
 	if readTimeout <= 0 || readHeaderTimeout <= 0 || idleTimeout <= 0 {
 		return errors.New("HTTP transport timeouts must be positive")
 	}
-	return serveHTTP(ctx, address, handler, shutdownTimeout, readTimeout, readHeaderTimeout, idleTimeout)
+	return serveHTTP(ctx, address, handler, shutdownTimeout, readTimeout, readHeaderTimeout, idleTimeout, loggers)
 }
 
-func serveHTTP(ctx context.Context, address string, handler http.Handler, shutdownTimeout, readTimeout, readHeaderTimeout, idleTimeout time.Duration) error {
+func serveHTTP(ctx context.Context, address string, handler http.Handler, shutdownTimeout, readTimeout, readHeaderTimeout, idleTimeout time.Duration, loggers []*slog.Logger) error {
 	if ctx == nil {
 		return errors.New("server context is required")
 	}
@@ -37,13 +38,18 @@ func serveHTTP(ctx context.Context, address string, handler http.Handler, shutdo
 	if shutdownTimeout <= 0 {
 		return errors.New("server shutdown timeout must be greater than zero")
 	}
+	logger, err := selectLogger("", nil, loggers)
+	if err != nil {
+		return err
+	}
 
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return fmt.Errorf("listen for HTTP server: %w", err)
 	}
 
-	server := &http.Server{Handler: handler, ReadTimeout: readTimeout, ReadHeaderTimeout: readHeaderTimeout, IdleTimeout: idleTimeout}
+	server := &http.Server{Handler: handler, ReadTimeout: readTimeout, ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout: idleTimeout, ErrorLog: serverErrorLogger(logger)}
 	serveErrors := make(chan error, 1)
 	go func() {
 		serveErrors <- server.Serve(listener)

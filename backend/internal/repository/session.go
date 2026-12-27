@@ -12,13 +12,16 @@ import (
 	"github.com/kuswandi-ti/kfcis-atm/backend/internal/domain"
 )
 
-type SessionRepository struct{ db *sql.DB }
+type SessionRepository struct {
+	db   *sql.DB
+	sink domain.AuthenticationAuditSink
+}
 
-func NewSessionRepository(db *sql.DB) (*SessionRepository, error) {
-	if db == nil {
+func NewSessionRepository(db *sql.DB, sinks ...domain.AuthenticationAuditSink) (*SessionRepository, error) {
+	if db == nil || len(sinks) > 1 {
 		return nil, errors.New("session repository requires a database handle")
 	}
-	return &SessionRepository{db: db}, nil
+	return &SessionRepository{db: db, sink: optionalAuditSink(sinks)}, nil
 }
 
 // RateLimitSessionID resolves a token digest to its session without trusting
@@ -48,7 +51,7 @@ func (r *SessionRepository) ReadDevices(ctx context.Context, digest [sha256.Size
 	if r == nil || r.db == nil || now.IsZero() {
 		return nil, false, domain.ErrSessionInvalid
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return nil, false, fmt.Errorf("begin device read: %w", err)
 	}
@@ -61,16 +64,16 @@ func (r *SessionRepository) ReadDevices(ctx context.Context, digest [sha256.Size
 CASE WHEN s.AccessTokenExpiresAt<=@p2 OR s.RefreshExpiresAt<=@p2 THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END
 FROM dbo.tbl_account_session s WITH (UPDLOCK,HOLDLOCK) JOIN dbo.dbAnggota m WITH (HOLDLOCK) ON m.NIK=s.NIK WHERE s.AccessTokenHash=@p1`, digest[:], now.UTC()).Scan(&nik, &currentDevice, &sessionID, &revoked, &status, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, domain.ErrSessionInvalid
+		return nil, false, tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "SessionRejected", FailureCategory: "InvalidCredential"})
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("read device caller: %w", err)
 	}
 	if status != 1 {
-		if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='MemberInactive' WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), nik); err != nil {
+		if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='MemberInactive' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), nik); err != nil {
 			return nil, false, fmt.Errorf("revoke inactive sessions: %w", err)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "MemberInactive", nik, "Failed", "Inactive", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "MemberInactive", NIK: nik, Outcome: "Failed", FailureCategory: "Inactive"}); err != nil {
 			return nil, false, fmt.Errorf("audit inactive member: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -79,7 +82,11 @@ FROM dbo.tbl_account_session s WITH (UPDLOCK,HOLDLOCK) JOIN dbo.dbAnggota m WITH
 		return nil, false, domain.ErrMemberInactive
 	}
 	if revoked.Valid || expired {
-		return nil, false, domain.ErrSessionInvalid
+		category := "Revoked"
+		if expired {
+			category = "Expired"
+		}
+		return nil, false, tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "SessionRejected", NIK: nik, DeviceID: currentDevice, SessionID: sessionID, FailureCategory: category})
 	}
 	refreshExpiry := now.UTC().Add(30 * 24 * time.Hour)
 	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET LastActiveAt=@p1,RefreshExpiresAt=@p2 WHERE SessionID=@p3`, now.UTC(), refreshExpiry, sessionID); err != nil {
@@ -94,7 +101,7 @@ FROM dbo.tbl_account_session s WITH (UPDLOCK,HOLDLOCK) JOIN dbo.dbAnggota m WITH
 			return nil, false, fmt.Errorf("check device ownership: %w", err)
 		}
 		if exists == 0 {
-			return nil, false, domain.ErrDeviceNotFound
+			return nil, false, tx.RollbackFailure(ctx, r.db, domain.ErrDeviceNotFound, auditRecord{Type: "SessionRejected", NIK: nik, SessionID: sessionID, FailureCategory: "Validation"})
 		}
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT CONVERT(varchar(36),d.DeviceID),d.DeviceName,d.DeviceType,d.OperatingSystem,d.AppVersion,s.LastActiveAt
@@ -140,7 +147,7 @@ func (r *SessionRepository) LogoutDevices(ctx context.Context, digest [sha256.Si
 	if r == nil || r.db == nil || now.IsZero() || (!others && target == "") {
 		return domain.ErrSessionInvalid
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return fmt.Errorf("begin device logout: %w", err)
 	}
@@ -154,16 +161,16 @@ CASE WHEN s.AccessTokenExpiresAt<=@p2 OR s.RefreshExpiresAt<=@p2 THEN CAST(1 AS 
 FROM dbo.tbl_account_session s WITH (UPDLOCK,HOLDLOCK)
 JOIN dbo.dbAnggota m WITH (HOLDLOCK) ON m.NIK=s.NIK WHERE s.AccessTokenHash=@p1`, digest[:], now.UTC()).Scan(&nik, &sessionID, &deviceID, &revoked, &memberStatus, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
-		return domain.ErrSessionInvalid
+		return tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "SessionRejected", FailureCategory: "InvalidCredential"})
 	}
 	if err != nil {
 		return fmt.Errorf("read caller session: %w", err)
 	}
 	if memberStatus != 1 {
-		if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='MemberInactive' WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), nik); err != nil {
+		if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='MemberInactive' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), nik); err != nil {
 			return fmt.Errorf("revoke inactive sessions: %w", err)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "MemberInactive", nik, "Failed", "Inactive", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "MemberInactive", NIK: nik, Outcome: "Failed", FailureCategory: "Inactive"}); err != nil {
 			return fmt.Errorf("audit inactive member: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -172,22 +179,26 @@ JOIN dbo.dbAnggota m WITH (HOLDLOCK) ON m.NIK=s.NIK WHERE s.AccessTokenHash=@p1`
 		return domain.ErrMemberInactive
 	}
 	if revoked.Valid || expired {
-		return domain.ErrSessionInvalid
+		category := "Revoked"
+		if expired {
+			category = "Expired"
+		}
+		return tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "SessionRejected", NIK: nik, DeviceID: deviceID, SessionID: sessionID, FailureCategory: category})
 	}
 	event := "LogoutOtherDevices"
 	if !others {
 		var actualID string
 		err = tx.QueryRowContext(ctx, `SELECT CONVERT(varchar(36),DeviceID) FROM dbo.tbl_account_device WITH (UPDLOCK,HOLDLOCK) WHERE DeviceID=@p1 AND NIK=@p2`, target, nik).Scan(&actualID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return domain.ErrDeviceNotFound
+			return tx.CommitFailure(ctx, domain.ErrDeviceNotFound, auditRecord{Type: "LogoutDevice", NIK: nik, SessionID: sessionID, FailureCategory: "Validation"})
 		}
 		if err != nil {
 			return fmt.Errorf("read target device: %w", err)
 		}
 		if strings.EqualFold(actualID, deviceID) {
-			return domain.ErrCannotRevokeCurrent
+			return tx.CommitFailure(ctx, domain.ErrCannotRevokeCurrent, auditRecord{Type: "LogoutDevice", NIK: nik, DeviceID: deviceID, SessionID: sessionID, FailureCategory: "Validation"})
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='DeviceLogout' WHERE NIK=@p2 AND DeviceID=@p3 AND SessionID<>@p4 AND RevokedAt IS NULL`, now.UTC(), nik, actualID, sessionID); err != nil {
+		if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='DeviceLogout' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE NIK=@p2 AND DeviceID=@p3 AND SessionID<>@p4 AND RevokedAt IS NULL`, now.UTC(), nik, actualID, sessionID); err != nil {
 			return fmt.Errorf("revoke target device: %w", err)
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE t SET t.RevokedAt=@p1 FROM dbo.tbl_account_refresh_token t JOIN dbo.tbl_account_session s ON s.SessionID=t.SessionID AND s.NIK=t.NIK WHERE s.NIK=@p2 AND s.DeviceID=@p3 AND s.SessionID<>@p4 AND t.RevokedAt IS NULL`, now.UTC(), nik, actualID, sessionID); err != nil {
@@ -195,14 +206,14 @@ JOIN dbo.dbAnggota m WITH (HOLDLOCK) ON m.NIK=s.NIK WHERE s.AccessTokenHash=@p1`
 		}
 		event = "LogoutDevice"
 	} else {
-		if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='LogoutOthers' WHERE NIK=@p2 AND SessionID<>@p3 AND RevokedAt IS NULL`, now.UTC(), nik, sessionID); err != nil {
+		if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='LogoutOthers' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE NIK=@p2 AND SessionID<>@p3 AND RevokedAt IS NULL`, now.UTC(), nik, sessionID); err != nil {
 			return fmt.Errorf("revoke other sessions: %w", err)
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_refresh_token SET RevokedAt=@p1 WHERE NIK=@p2 AND SessionID<>@p3 AND RevokedAt IS NULL`, now.UTC(), nik, sessionID); err != nil {
 			return fmt.Errorf("revoke other refresh tokens: %w", err)
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,SessionID,Outcome,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, event, nik, sessionID, "Success", domain.RequestID(ctx)); err != nil {
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: event, NIK: nik, SessionID: sessionID, Outcome: "Success"}); err != nil {
 		return fmt.Errorf("audit device logout: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -217,7 +228,7 @@ func (r *SessionRepository) CreateLogin(ctx context.Context, identity string, se
 	if r == nil || r.db == nil || identity == "" || session.SessionID == "" || session.DeviceID == "" || session.Tokens.RefreshID == "" || now.IsZero() || verify == nil {
 		return errors.New("invalid login arguments")
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return fmt.Errorf("begin login: %w", err)
 	}
@@ -253,7 +264,7 @@ WHERE a.NIK=@p1 OR a.Email=@p1`, identity, now.UTC())
 		return fmt.Errorf("close login accounts: %w", err)
 	}
 	if count != 1 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,NULLIF(@p4,''))`, "Login", "Failed", "Credentials", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "Login", Outcome: "Failed", FailureCategory: "Credentials"}); err != nil {
 			return fmt.Errorf("audit unknown login: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -262,7 +273,7 @@ WHERE a.NIK=@p1 OR a.Email=@p1`, identity, now.UTC())
 		return domain.ErrInvalidCredentials
 	}
 	if locked {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "Login", nik, "Failed", "Locked", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "Login", NIK: nik, Outcome: "Failed", FailureCategory: "Locked"}); err != nil {
 			return fmt.Errorf("audit locked login: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -271,10 +282,13 @@ WHERE a.NIK=@p1 OR a.Email=@p1`, identity, now.UTC())
 		return domain.ErrAccountLocked
 	}
 	if memberStatus != 1 {
-		if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='MemberInactive' WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), nik); err != nil {
+		if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='MemberInactive' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), nik); err != nil {
 			return fmt.Errorf("revoke inactive sessions: %w", err)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "Login", nik, "Failed", "Inactive", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "MemberInactive", NIK: nik, Outcome: "Failed", FailureCategory: "Inactive"}); err != nil {
+			return fmt.Errorf("audit inactive member: %w", err)
+		}
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "Login", NIK: nik, Outcome: "Failed", FailureCategory: "Inactive"}); err != nil {
 			return fmt.Errorf("audit inactive login: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -283,7 +297,7 @@ WHERE a.NIK=@p1 OR a.Email=@p1`, identity, now.UTC())
 		return domain.ErrMemberInactive
 	}
 	if !activated.Valid || !verified.Valid || !hash.Valid || !pepper.Valid || pepper.Int16 <= 0 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "Login", nik, "Failed", "NotActivated", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "Login", NIK: nik, Outcome: "Failed", FailureCategory: "NotActivated"}); err != nil {
 			return fmt.Errorf("audit unactivated login: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -307,7 +321,7 @@ WHERE a.NIK=@p1 OR a.Email=@p1`, identity, now.UTC())
 		if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account SET FailedLoginAttempts=@p1,LockedUntil=@p2 WHERE NIK=@p3`, attempts, nextLock, nik); err != nil {
 			return fmt.Errorf("update login attempts: %w", err)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "Login", nik, "Failed", "Credentials", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "Login", NIK: nik, Outcome: "Failed", FailureCategory: "Credentials"}); err != nil {
 			return fmt.Errorf("audit failed login: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -329,13 +343,16 @@ WHERE a.NIK=@p1 OR a.Email=@p1`, identity, now.UTC())
 	if _, err = tx.ExecContext(ctx, `SAVE TRANSACTION before_device_changes`); err != nil {
 		return fmt.Errorf("save login device state: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='Expired' WHERE NIK=@p2 AND RevokedAt IS NULL AND RefreshExpiresAt<=@p1`, now.UTC(), nik); err != nil {
+	checkpoint := len(tx.pending)
+	if err = tx.RevokeSessions(ctx, "SessionExpired", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='Expired' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE NIK=@p2 AND RevokedAt IS NULL AND RefreshExpiresAt<=@p1`, now.UTC(), nik); err != nil {
 		return fmt.Errorf("expire inactive sessions: %w", err)
 	}
 	var deviceID string
+	newDevice := false
 	err = tx.QueryRowContext(ctx, `SELECT CONVERT(varchar(36),DeviceID) FROM dbo.tbl_account_device WITH (UPDLOCK,HOLDLOCK) WHERE NIK=@p1 AND DeviceIdentifier=@p2`, nik, session.Device.Identifier).Scan(&deviceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		deviceID = session.DeviceID
+		newDevice = true
 		_, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_account_device (DeviceID,NIK,DeviceIdentifier,DeviceName,DeviceType,OperatingSystem,AppVersion,CreatedAt,LastLoginAt,LastActiveAt) VALUES (@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p8,@p8)`, deviceID, nik, session.Device.Identifier, session.Device.Name, session.Device.Type, session.Device.OperatingSystem, session.Device.AppVersion, now.UTC())
 	} else if err == nil {
 		_, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_device SET DeviceName=@p1,DeviceType=@p2,OperatingSystem=@p3,AppVersion=@p4,LastLoginAt=@p5,LastActiveAt=@p5,RevokedAt=NULL WHERE DeviceID=@p6 AND NIK=@p7`, session.Device.Name, session.Device.Type, session.Device.OperatingSystem, session.Device.AppVersion, now.UTC(), deviceID, nik)
@@ -343,7 +360,7 @@ WHERE a.NIK=@p1 OR a.Email=@p1`, identity, now.UTC())
 	if err != nil {
 		return fmt.Errorf("store login device: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='Replaced' WHERE NIK=@p2 AND DeviceID=@p3 AND RevokedAt IS NULL`, now.UTC(), nik, deviceID); err != nil {
+	if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='Replaced' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE NIK=@p2 AND DeviceID=@p3 AND RevokedAt IS NULL`, now.UTC(), nik, deviceID); err != nil {
 		return fmt.Errorf("replace device session: %w", err)
 	}
 	var active int
@@ -351,10 +368,10 @@ WHERE a.NIK=@p1 OR a.Email=@p1`, identity, now.UTC())
 		return fmt.Errorf("count active devices: %w", err)
 	}
 	if active >= 5 {
-		if _, err = tx.ExecContext(ctx, `ROLLBACK TRANSACTION before_device_changes`); err != nil {
+		if err = tx.RestoreSavepoint(ctx, `ROLLBACK TRANSACTION before_device_changes`, checkpoint); err != nil {
 			return fmt.Errorf("roll back rejected device changes: %w", err)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "Login", nik, "Failed", "DeviceLimit", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "Login", NIK: nik, Outcome: "Failed", FailureCategory: "DeviceLimit"}); err != nil {
 			return fmt.Errorf("audit device limit: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -368,7 +385,15 @@ WHERE a.NIK=@p1 OR a.Email=@p1`, identity, now.UTC())
 	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_account_refresh_token (RefreshTokenID,SessionID,NIK,TokenHash,CreatedAt,ExpiresAt) VALUES (@p1,@p2,@p3,@p4,@p5,@p6)`, session.Tokens.RefreshID, session.SessionID, nik, session.Tokens.Refresh[:], now.UTC(), session.Tokens.RefreshExpiresAt.UTC()); err != nil {
 		return fmt.Errorf("store login refresh token: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,DeviceID,SessionID,Outcome,RequestID) VALUES (@p1,@p2,@p3,@p4,@p5,NULLIF(@p6,''))`, "Login", nik, deviceID, session.SessionID, "Success", domain.RequestID(ctx)); err != nil {
+	if newDevice {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "DeviceRegistered", NIK: nik, DeviceID: deviceID, Outcome: "Success"}); err != nil {
+			return fmt.Errorf("audit new device: %w", err)
+		}
+	}
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: "SessionCreated", NIK: nik, DeviceID: deviceID, SessionID: session.SessionID, Outcome: "Success"}); err != nil {
+		return fmt.Errorf("audit session creation: %w", err)
+	}
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: "Login", NIK: nik, DeviceID: deviceID, SessionID: session.SessionID, Outcome: "Success"}); err != nil {
 		return fmt.Errorf("audit login: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -382,7 +407,7 @@ func (r *SessionRepository) LogoutCurrent(ctx context.Context, digest [sha256.Si
 	if r == nil || r.db == nil || now.IsZero() {
 		return domain.ErrSessionInvalid
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return fmt.Errorf("begin logout: %w", err)
 	}
@@ -394,24 +419,27 @@ func (r *SessionRepository) LogoutCurrent(ctx context.Context, digest [sha256.Si
 CASE WHEN AccessTokenExpiresAt<=@p2 OR RefreshExpiresAt<=@p2 THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END
 FROM dbo.tbl_account_session WITH (UPDLOCK,HOLDLOCK) WHERE AccessTokenHash=@p1`, digest[:], now.UTC()).Scan(&sessionID, &nik, &revoked, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
-		return domain.ErrSessionInvalid
+		return tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "SessionRejected", FailureCategory: "InvalidCredential"})
 	}
 	if err != nil {
 		return fmt.Errorf("read logout session: %w", err)
 	}
 	if revoked.Valid {
-		return nil
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "Logout", NIK: nik, SessionID: sessionID, Outcome: "Success"}); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 	if expired {
-		return domain.ErrSessionInvalid
+		return tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "SessionRejected", NIK: nik, SessionID: sessionID, FailureCategory: "Expired"})
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='Logout' WHERE SessionID=@p2 AND RevokedAt IS NULL`, now.UTC(), sessionID); err != nil {
+	if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='Logout' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE SessionID=@p2 AND RevokedAt IS NULL`, now.UTC(), sessionID); err != nil {
 		return fmt.Errorf("revoke logout session: %w", err)
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_refresh_token SET RevokedAt=@p1 WHERE SessionID=@p2 AND RevokedAt IS NULL`, now.UTC(), sessionID); err != nil {
 		return fmt.Errorf("revoke logout refresh tokens: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,SessionID,Outcome,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "Logout", nik, sessionID, "Success", domain.RequestID(ctx)); err != nil {
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: "Logout", NIK: nik, SessionID: sessionID, Outcome: "Success"}); err != nil {
 		return fmt.Errorf("audit logout: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -426,7 +454,7 @@ func (r *SessionRepository) ValidateAccess(ctx context.Context, digest [sha256.S
 	if r == nil || r.db == nil || now.IsZero() {
 		return domain.CurrentSession{}, domain.ErrSessionInvalid
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return domain.CurrentSession{}, fmt.Errorf("begin session validation: %w", err)
 	}
@@ -440,16 +468,16 @@ CASE WHEN s.AccessTokenExpiresAt<=@p2 OR s.RefreshExpiresAt<=@p2 THEN CAST(1 AS 
 FROM dbo.tbl_account_session s WITH (UPDLOCK,HOLDLOCK)
 JOIN dbo.dbAnggota m WITH (HOLDLOCK) ON m.NIK=s.NIK WHERE s.AccessTokenHash=@p1`, digest[:], now.UTC()).Scan(&session.NIK, &session.SessionID, &session.DeviceID, &session.AccessExpiresAt, &revoked, &memberStatus, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
-		return domain.CurrentSession{}, domain.ErrSessionInvalid
+		return domain.CurrentSession{}, tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "SessionRejected", FailureCategory: "InvalidCredential"})
 	}
 	if err != nil {
 		return domain.CurrentSession{}, fmt.Errorf("read current session: %w", err)
 	}
 	if memberStatus != 1 {
-		if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='MemberInactive' WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), session.NIK); err != nil {
+		if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='MemberInactive' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), session.NIK); err != nil {
 			return domain.CurrentSession{}, fmt.Errorf("revoke inactive sessions: %w", err)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "MemberInactive", session.NIK, "Failed", "Inactive", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "MemberInactive", NIK: session.NIK, Outcome: "Failed", FailureCategory: "Inactive"}); err != nil {
 			return domain.CurrentSession{}, fmt.Errorf("audit inactive member: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -458,7 +486,11 @@ JOIN dbo.dbAnggota m WITH (HOLDLOCK) ON m.NIK=s.NIK WHERE s.AccessTokenHash=@p1`
 		return domain.CurrentSession{}, domain.ErrMemberInactive
 	}
 	if revoked.Valid || expired {
-		return domain.CurrentSession{}, domain.ErrSessionInvalid
+		category := "Revoked"
+		if expired {
+			category = "Expired"
+		}
+		return domain.CurrentSession{}, tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "SessionRejected", NIK: session.NIK, DeviceID: session.DeviceID, SessionID: session.SessionID, FailureCategory: category})
 	}
 	refreshExpiry := now.UTC().Add(30 * 24 * time.Hour)
 	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET LastActiveAt=@p1,RefreshExpiresAt=@p2 WHERE SessionID=@p3`, now.UTC(), refreshExpiry, session.SessionID); err != nil {
@@ -479,7 +511,7 @@ func (r *SessionRepository) RotateRefresh(ctx context.Context, previous [sha256.
 	if r == nil || r.db == nil || next.RefreshID == "" || now.IsZero() || !next.AccessExpiresAt.After(now) || !next.RefreshExpiresAt.After(next.AccessExpiresAt) {
 		return errors.New("invalid refresh arguments")
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return fmt.Errorf("begin refresh transaction: %w", err)
 	}
@@ -496,16 +528,16 @@ JOIN dbo.tbl_account_session s WITH (UPDLOCK, HOLDLOCK) ON s.SessionID = t.Sessi
 JOIN dbo.dbAnggota m WITH (HOLDLOCK) ON m.NIK = s.NIK
 WHERE t.TokenHash = @p1`, previous[:], now.UTC()).Scan(&tokenID, &sessionID, &nik, &used, &tokenRevoked, &sessionRevoked, &memberStatus, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
-		return domain.ErrSessionInvalid
+		return tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "SessionRejected", FailureCategory: "InvalidCredential"})
 	}
 	if err != nil {
 		return fmt.Errorf("read refresh session: %w", err)
 	}
 	if memberStatus != 1 {
-		if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1, RevokeReason='MemberInactive' WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), nik); err != nil {
+		if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1, RevokeReason='MemberInactive' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), nik); err != nil {
 			return fmt.Errorf("revoke inactive member sessions: %w", err)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "MemberInactive", nik, "Failed", "Inactive", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "MemberInactive", NIK: nik, Outcome: "Failed", FailureCategory: "Inactive"}); err != nil {
 			return fmt.Errorf("audit inactive member: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -514,13 +546,13 @@ WHERE t.TokenHash = @p1`, previous[:], now.UTC()).Scan(&tokenID, &sessionID, &ni
 		return domain.ErrMemberInactive
 	}
 	if used.Valid {
-		if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1, RevokeReason='RefreshReuse' WHERE SessionID=@p2 AND RevokedAt IS NULL`, now.UTC(), sessionID); err != nil {
+		if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1, RevokeReason='RefreshReuse' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE SessionID=@p2 AND RevokedAt IS NULL`, now.UTC(), sessionID); err != nil {
 			return fmt.Errorf("revoke reused refresh session: %w", err)
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_refresh_token SET RevokedAt=@p1 WHERE SessionID=@p2 AND RevokedAt IS NULL`, now.UTC(), sessionID); err != nil {
 			return fmt.Errorf("revoke refresh tokens: %w", err)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,SessionID,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,@p4,@p5,NULLIF(@p6,''))`, "RefreshReuse", nik, sessionID, "Failed", "TokenReuse", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "RefreshReuse", NIK: nik, SessionID: sessionID, Outcome: "Failed", FailureCategory: "TokenReuse"}); err != nil {
 			return fmt.Errorf("audit refresh reuse: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -529,7 +561,11 @@ WHERE t.TokenHash = @p1`, previous[:], now.UTC()).Scan(&tokenID, &sessionID, &ni
 		return domain.ErrSessionInvalid
 	}
 	if tokenRevoked.Valid || sessionRevoked.Valid || expired {
-		return domain.ErrSessionInvalid
+		category := "Revoked"
+		if expired {
+			category = "Expired"
+		}
+		return tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "SessionRejected", NIK: nik, SessionID: sessionID, FailureCategory: category})
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_refresh_token SET UsedAt=@p1 WHERE RefreshTokenID=@p2`, now.UTC(), tokenID); err != nil {
 		return fmt.Errorf("mark refresh token used: %w", err)
@@ -540,7 +576,7 @@ WHERE t.TokenHash = @p1`, previous[:], now.UTC()).Scan(&tokenID, &sessionID, &ni
 	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_account_refresh_token (RefreshTokenID,SessionID,NIK,TokenHash,CreatedAt,ExpiresAt) VALUES (@p1,@p2,@p3,@p4,@p5,@p6)`, next.RefreshID, sessionID, nik, next.Refresh[:], now.UTC(), next.RefreshExpiresAt.UTC()); err != nil {
 		return fmt.Errorf("store rotated refresh token: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,SessionID,Outcome,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "RefreshRotated", nik, sessionID, "Success", domain.RequestID(ctx)); err != nil {
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: "RefreshRotated", NIK: nik, SessionID: sessionID, Outcome: "Success"}); err != nil {
 		return fmt.Errorf("audit refresh rotation: %w", err)
 	}
 	if err = tx.Commit(); err != nil {

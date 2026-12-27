@@ -99,58 +99,14 @@ func requestError(w http.ResponseWriter) {
 }
 
 func (h *Authentication) writeFailure(w http.ResponseWriter, r *http.Request, err error) {
-	retryable := false
-	var status int
-	var value APIError
-	switch {
-	case errors.Is(err, domain.ErrActivationNotPrepared):
-		status = http.StatusUnprocessableEntity
-		value = APIError{Code: "VALIDATION_ERROR", Message: "Akun Anda belum terdaftar untuk aktivasi Mobile App. Silakan hubungi pengurus koperasi.", Retryable: &retryable}
-	case errors.Is(err, domain.ErrInvalidCredentials), errors.Is(err, domain.ErrActivationPasswordInvalid):
-		status = http.StatusUnauthorized
-		value = APIError{Code: "INVALID_CREDENTIALS", Message: "Identitas atau kata sandi tidak valid.", Retryable: &retryable}
-	case errors.Is(err, domain.ErrAccountLocked):
-		status = http.StatusForbidden
-		value = APIError{Code: "ACCESS_DENIED", Message: "Akun Anda terkunci sementara. Silakan coba kembali setelah masa kunci berakhir.", Retryable: &retryable}
-	case errors.Is(err, domain.ErrSessionInvalid), errors.Is(err, domain.ErrActivationCredentialInvalid):
-		status = http.StatusUnauthorized
-		value = APIError{Code: "SESSION_INVALID", Message: "Sesi tidak valid. Silakan mulai kembali.", Retryable: &retryable}
-	case errors.Is(err, domain.ErrMemberInactive):
-		status = http.StatusForbidden
-		value = APIError{Code: "MEMBER_INACTIVE", Message: "Keanggotaan Anda tidak aktif.", Retryable: &retryable}
-	case errors.Is(err, domain.ErrDeviceLimit):
-		status = http.StatusConflict
-		value = APIError{Code: "DEVICE_LIMIT_EXCEEDED", Message: "Batas perangkat aktif telah tercapai. Keluar dari salah satu perangkat terlebih dahulu.", Retryable: &retryable}
-	case errors.Is(err, domain.ErrActivationEmailMismatch):
-		status = http.StatusUnprocessableEntity
-		value = APIError{Code: "VALIDATION_ERROR", Message: "Email yang Anda masukkan tidak cocok dengan NIK Anggota. Silakan periksa kembali atau hubungi pengurus koperasi.", Retryable: &retryable}
-	case errors.Is(err, domain.ErrActivationEmailDuplicate):
-		status = http.StatusUnprocessableEntity
-		value = APIError{Code: "VALIDATION_ERROR", Message: "Email tidak dapat digunakan untuk aktivasi akun karena sudah digunakan anggota lain. Silakan hubungi pengurus koperasi.", Retryable: &retryable}
-	case errors.Is(err, domain.ErrDeviceNotFound):
-		status = http.StatusNotFound
-		value = APIError{Code: "RESOURCE_NOT_FOUND", Message: "Data yang diminta tidak ditemukan.", Retryable: &retryable}
-	case errors.Is(err, service.ErrLoginServiceClosed):
-		status, value = NewServiceClosedError("")
-	case errors.Is(err, service.ErrServiceHoursUnknown), errors.Is(err, service.ErrInvalidServiceHours):
-		status, value = NewServiceUnavailableError("")
-	case errors.Is(err, service.ErrOTPResendLimited):
-		if h.Audit.RecordRateLimitRejection(r.Context()) != nil {
+	status, value := MapAuthenticationError(err)
+	if status == http.StatusTooManyRequests && errors.Is(err, service.ErrOTPResendLimited) {
+		if auditErr := h.Audit.RecordRateLimitRejection(r.Context()); auditErr != nil {
 			status, value = NewServiceUnavailableError("")
-			break
+			err = auditErr
 		}
-		retryable = true
-		status = http.StatusTooManyRequests
-		value = APIError{Code: "RATE_LIMIT_EXCEEDED", Message: "Terlalu banyak permintaan. Silakan coba kembali nanti.", Retryable: &retryable}
-	case errors.Is(err, domain.ErrAccountNotActivated):
-		status = http.StatusUnprocessableEntity
-		value = APIError{Code: "VALIDATION_ERROR", Message: "Akun belum diaktivasi atau email belum diverifikasi.", Retryable: &retryable}
-	case errors.Is(err, service.ErrActivationIssueRejected), errors.Is(err, service.ErrOTPInvalid), errors.Is(err, service.ErrActivationPasswordInvalid), errors.Is(err, service.ErrLoginInputInvalid), errors.Is(err, domain.ErrActivationPrerequisite), errors.Is(err, domain.ErrAlreadyActivated), errors.Is(err, domain.ErrCannotRevokeCurrent):
-		status, value = NewValidationError("")
-	default:
-		status, value = NewServiceUnavailableError("")
 	}
-	_ = WriteError(w, status, value)
+	_ = WriteFailure(w, err, status, value)
 }
 
 func (h *Authentication) Start(w http.ResponseWriter, r *http.Request) {

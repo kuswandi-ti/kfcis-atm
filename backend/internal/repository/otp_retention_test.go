@@ -75,6 +75,16 @@ func (c *retentionTestConn) ExecContext(_ context.Context, q string, args []driv
 	return driver.RowsAffected(2), nil
 }
 
+func (c *retentionTestConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
+	if !strings.Contains(q, "OUTPUT INSERTED.AuditEventID") {
+		return nil, errors.New("unexpected retention query")
+	}
+	if _, err := c.ExecContext(ctx, q, args); err != nil {
+		return nil, err
+	}
+	return auditFixtureRows(1, "OTPExpired", "Failed", "Expired", args[1].Value), nil
+}
+
 type retentionTestTx struct{ state *retentionTestState }
 
 func (t *retentionTestTx) Commit() error   { t.state.committed = true; return nil }
@@ -122,5 +132,30 @@ func TestOTPRetentionReportsRollbackFailure(t *testing.T) {
 	repo, _ := NewOTPRetentionRepository(db)
 	if _, err := repo.ExpireAndDelete(context.Background(), time.Now()); !errors.Is(err, rollbackErr) {
 		t.Fatal("rollback failure was not reported")
+	}
+}
+
+func TestOTPRetentionMirrorsOnlyCommittedExpiry(t *testing.T) {
+	for _, failDelete := range []bool{false, true} {
+		state := &retentionTestState{failDelete: failDelete}
+		db := sql.OpenDB(retentionTestConnector{state: state})
+		var events []domain.AuthenticationAuditEvent
+		repo, _ := NewOTPRetentionRepository(db, func(_ context.Context, event domain.AuthenticationAuditEvent) {
+			if !state.committed {
+				t.Fatal("expiry mirrored before commit")
+			}
+			events = append(events, event)
+		})
+		_, err := repo.ExpireAndDelete(context.Background(), time.Now())
+		if failDelete {
+			if err == nil || len(events) != 0 || state.committed {
+				t.Fatal("rolled-back expiry was mirrored")
+			}
+		} else if err != nil || len(events) != 1 || events[0].Type != "OTPExpired" || events[0].RequestID != "" {
+			t.Fatal("committed background expiry lost optional correlation")
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

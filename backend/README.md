@@ -79,9 +79,111 @@ Default berlaku saat variabel tidak disetel.
 | `development` | `INFO` | `DEBUG`, `INFO`, `WARN`, `ERROR` |
 | `production` | `INFO` | `INFO`, `WARN`, `ERROR` |
 
-Nilai kosong atau di luar daftar menggagalkan startup. Startup yang sukses
-mencatat bahwa konfigurasi telah dimuat pada level `INFO`. Kegagalan
+Nilai kosong atau di luar daftar menggagalkan startup. Sebelum listener
+dimulai, backend mencatat rencana startup pada level `INFO`. Kegagalan
 inisialisasi dicatat pada level `ERROR` tanpa nilai konfigurasi sensitif.
+
+### Logging dan error handling T-04.11
+
+Composition autentikasi Development memakai logger JSON bersama. Urutan
+pipeline: request timeout, request ID, access logging, panic recovery, routing
+health/application. Jalur application melewati global limit, peer limit,
+router, kemudian middleware/handler per operasi. Logger
+membawa `service`, `log_type=operational`, serta `environment` yang telah
+divalidasi. Log bootstrap sebelum validasi belum membawa environment.
+
+Access record memuat `request_id`, `method`, `path`, `status`, `duration`
+(string durasi Go), dan `completed`. `path` merupakan pola route server tanpa
+nilai identifier; nilainya kosong jika request ditolak sebelum routing atau
+route tidak dikenal. Method yang tidak termasuk method HTTP standar dicatat
+sebagai `OTHER`. Tidak ada pencatatan body, query string, Authorization,
+cookie, IP, atau URL mentah.
+
+Error response dipantau pada boundary yang sama. Business/validation error
+dicatat pada `WARN`, technical error pada `ERROR`, dan access record terpisah
+pada `INFO`, mengikuti minimum `LOG_LEVEL`. Penyebab SQL, timeout, cancellation,
+dan kegagalan transport dicatat sebagai kategori aman; raw error, query, dan
+parameter tidak diserialisasi ke log. Kegagalan encode JSON sebelum response
+dimulai menghasilkan 500 `INTERNAL_ERROR`, bukan response sukses kosong.
+Mapping autentikasi/password existing dan `error.requestId` dipertahankan.
+
+Panic sebelum header terkirim menghasilkan 500 `INTERNAL_ERROR`. Panic setelah
+response dimulai mengakhiri koneksi tanpa menambahkan JSON error ke body
+parsial; access record membawa `completed=false`. Kegagalan write/flush juga
+dicatat dengan `completed=false`. Status `0` berarti tidak
+ada final HTTP status yang sempat dikirim sebelum abort/hijack. Panic payload
+tidak dicatat; stack internal hanya berisi nama fungsi dan nomor baris tanpa
+argumen. Diagnostic fallback `net/http` diarahkan ke JSON dengan kategori
+`http_transport`, tanpa pesan mentah yang mungkin mengandung data sensitif.
+
+Audit autentikasi memakai SQL append-only sebagai bukti utama dan JSON
+`log_type=auth_audit` sebagai salinan metadata setelah commit berhasil.
+Penyimpanan SQL tidak terfilter oleh `LOG_LEVEL`; salinan JSON memakai level
+INFO dan mengikuti filter tersebut. JSON memuat `audit_event_id`, waktu UTC
+`occurred_at`, `event_type`, `outcome`, serta `failure_category` dan `request_id`
+jika tersedia, bersama metadata dasar logger. NIK, email, IP, device/session ID,
+password, OTP, credential, token maupun hash tidak disalin ke JSON.
+
+Rollback transaksi atau savepoint membuang event JSON yang dibatalkan; commit
+gagal tidak menerbitkan event sebagai committed. SQL dan stderr bukan transaksi
+terdistribusi: JSON bersifat best effort, tanpa replay/durabilitas tambahan.
+Access/error log mempunyai tujuan terpisah dari bukti event audit. Audit
+mencakup keputusan aktivasi/OTP, login/logout, pembuatan session/perangkat,
+refresh/rotation/reuse, revocation/expiry pada transisi existing, password,
+inactive member, serta rate rejection. Tidak ada aturan expiry/revoke baru.
+
+Kegagalan audit kritis sebelum commit menghasilkan error teknis/rollback.
+Kegagalan audit notifikasi setelah password committed, atau audit delivery reset
+dengan response anti-enumeration, dicatat sekali sebagai operational ERROR
+`audit_write_failed` tanpa mengubah hasil bisnis existing menjadi kegagalan.
+Retensi audit numerik, collection/storage lingkungan, dan akses administrator
+di luar aplikasi tetap memerlukan keputusan operasional; aplikasi tidak
+mengelola file/rotasi. Retensi OTP 90 hari tetap terpisah dari retensi audit.
+Kontrak health disetujui Owner dan diimplementasikan di bawah.
+Snapshot `DatabaseReadyAtStartup` bukan live health check. Perbedaan perilaku startup
+ketika database unavailable terhadap desain §63.5 juga masih terbuka.
+
+Lihat [keputusan scope](../docs/decisions/2026-12-27-t-04-11-readiness-and-scope.md)
+dan [bukti verifikasi](../testing/T-04.11-verification-evidence.md). T-04.11
+telah diterima Owner dan dicatat Completed untuk subset Development/repository
+pada 27 Desember 2026; penerimaan ini tidak menyatakan kesiapan Production.
+Roadmap REV35, Handover v76.0, Manifest v58.0 dan Register v5.2 pada folder
+referensi kanonis telah disinkronkan. Rincian acceptance ada pada bagian 9
+dokumen bukti verifikasi tersebut; daftar versi/hash ada pada
+[rekaman sinkronisasi referensi](../docs/project/2026-12-27-t-04-11-reference-baseline-sync.md).
+
+### Health check Development — T-04.11.07
+
+Endpoint berikut tersedia selama proses listener Development berjalan:
+
+| Endpoint | Response |
+|---|---|
+| `GET /api/v1/health/live` | 200 `{"data":{"status":"alive"}}`; tanpa akses database. |
+| `GET /api/v1/health/ready` | Menjalankan `PingContext` pada shared database handle setiap request. Berhasil: 200 `{"data":{"status":"ready"}}`. Gagal/timeout: 503 `SERVICE_UNAVAILABLE` dengan pesan aman existing. |
+
+Kedua endpoint tidak memerlukan Bearer/session dan hanya menerima peer koneksi
+loopback (IPv4/IPv6). Header forwarding tidak digunakan sebagai sumber peer.
+Peer bukan loopback/alamat tidak valid ditolak 403 `ACCESS_DENIED` sebelum
+probe. Method selain GET, termasuk HEAD, ditolak 405 `INVALID_REQUEST` dengan
+`Allow: GET`. Semua response membawa `Cache-Control: no-store` dan
+`X-Request-ID`; error JSON memakai nilai yang sama pada `error.requestId`.
+
+Timeout probe adalah nilai terkecil antara `DB_CONNECT_TIMEOUT` dan
+`AUTH_REQUEST_TIMEOUT`, serta tidak memperpanjang deadline request. Tidak ada
+cache, retry aplikasi, query bisnis, atau pemeriksaan email/Cloudflare.
+Health melewati tracing/logging/recovery tetapi berada di luar limiter
+autentikasi dan jam layanan. Pemeriksaan health tidak menulis audit SQL atau
+mengonsumsi quota request autentikasi.
+
+Readiness hanya membuktikan konektivitas SQL pada saat probe, bukan kesiapan
+seluruh fitur, schema, atau permission. Startup/maintenance masih dapat
+menghentikan proses sesuai perilaku existing; saat itu monitor menerima
+kegagalan koneksi, bukan health response. Perubahan kebijakan tersebut,
+deployment monitoring/Tunnel, dan Production tetap pekerjaan terpisah.
+
+Untuk pemeriksaan lokal ketika listener sudah berjalan, gunakan
+`http://127.0.0.1:<HTTP_PORT>/api/v1/health/live` atau `/api/v1/health/ready`.
+Tidak diperlukan token atau data anggota.
 
 ## Verifikasi
 

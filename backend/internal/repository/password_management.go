@@ -13,13 +13,16 @@ import (
 )
 
 // PasswordManagementRepository persists reset state and updates internal account/session rows.
-type PasswordManagementRepository struct{ db *sql.DB }
+type PasswordManagementRepository struct {
+	db   *sql.DB
+	sink domain.AuthenticationAuditSink
+}
 
-func NewPasswordManagementRepository(db *sql.DB) (*PasswordManagementRepository, error) {
-	if db == nil {
+func NewPasswordManagementRepository(db *sql.DB, sinks ...domain.AuthenticationAuditSink) (*PasswordManagementRepository, error) {
+	if db == nil || len(sinks) > 1 {
 		return nil, errors.New("password management repository requires a database handle")
 	}
-	return &PasswordManagementRepository{db: db}, nil
+	return &PasswordManagementRepository{db: db, sink: optionalAuditSink(sinks)}, nil
 }
 
 // IssuePasswordReset records every accepted request and issues a token only for one active account.
@@ -28,7 +31,7 @@ func (r *PasswordManagementRepository) IssuePasswordReset(ctx context.Context, e
 		return nil, errors.New("invalid password reset request")
 	}
 	emailHash := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return nil, fmt.Errorf("begin password reset request: %w", err)
 	}
@@ -47,7 +50,7 @@ func (r *PasswordManagementRepository) IssuePasswordReset(ctx context.Context, e
 			return nil, fmt.Errorf("count password reset requests: %w", err)
 		}
 		if count >= 3 {
-			return nil, domain.ErrPasswordResetRateLimited
+			return nil, tx.CommitFailure(ctx, domain.ErrPasswordResetRateLimited, auditRecord{Type: "RateLimitRejected", FailureCategory: "RateLimit"})
 		}
 	}
 
@@ -96,11 +99,11 @@ WHERE LOWER(LTRIM(RTRIM(a.Email)))=@p1 ORDER BY a.NIK`, strings.ToLower(strings.
 VALUES (@p1,@p2,@p3,@p4,@p5,@p6,@p7,'Issued',@p8)`, requestID, accountNIK, emailHash[:], windowStart, tokenValue, now.UTC(), expires, deliveryStatus); err != nil {
 		return nil, fmt.Errorf("store password reset request: %w", err)
 	}
-	var auditNIK any
+	var auditNIK string
 	if eligible {
 		auditNIK = nik
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,RequestID) VALUES ('PasswordResetRequested',@p1,'Success',NULLIF(@p2,''))`, auditNIK, domain.RequestID(ctx)); err != nil {
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: "PasswordResetRequested", NIK: auditNIK, Outcome: "Success"}); err != nil {
 		return nil, fmt.Errorf("audit password reset request: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -110,21 +113,28 @@ VALUES (@p1,@p2,@p3,@p4,@p5,@p6,@p7,'Issued',@p8)`, requestID, accountNIK, email
 }
 
 // RecordPasswordResetDelivery records provider acceptance without token/link material.
-func (r *PasswordManagementRepository) RecordPasswordResetDelivery(ctx context.Context, requestID string, delivered bool) error {
+func (r *PasswordManagementRepository) RecordPasswordResetDelivery(ctx context.Context, requestID string, delivered bool) (resultErr error) {
 	if r == nil || r.db == nil || requestID == "" {
 		return errors.New("invalid password reset delivery update")
 	}
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
+	if err != nil {
+		return fmt.Errorf("begin password reset delivery audit: %w", err)
+	}
+	defer rollbackOnExit(tx, &resultErr)
 	status, event, category, outcome := "Failed", "PasswordResetEmailFailed", "EmailDelivery", "Failed"
 	if delivered {
 		status, event, category, outcome = "Accepted", "PasswordResetEmailAccepted", "", "Success"
 	}
-	if _, err := r.db.ExecContext(ctx, `UPDATE dbo.tbl_account_password_reset SET DeliveryStatus=@p1 WHERE ResetRequestID=@p2 AND NIK IS NOT NULL`, status, requestID); err != nil {
+	var nik string
+	err = tx.QueryRowContext(ctx, `UPDATE dbo.tbl_account_password_reset SET DeliveryStatus=@p1 OUTPUT INSERTED.NIK WHERE ResetRequestID=@p2 AND NIK IS NOT NULL`, status, requestID).Scan(&nik)
+	if err != nil {
 		return fmt.Errorf("record password reset delivery: %w", err)
 	}
-	if _, err := r.db.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,NULLIF(@p3,''),NULLIF(@p4,''))`, event, outcome, category, domain.RequestID(ctx)); err != nil {
-		return fmt.Errorf("audit password reset delivery: %w", err)
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: event, NIK: nik, Outcome: outcome, FailureCategory: category}); err != nil {
+		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 // ValidatePasswordReset checks current reset-token validity and member status.
@@ -175,7 +185,7 @@ func (r *PasswordManagementRepository) CompletePasswordReset(ctx context.Context
 	if r == nil || r.db == nil || len(password) == 0 || now.IsZero() || hash == nil {
 		return domain.ErrPasswordResetTokenInvalid
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return fmt.Errorf("begin password reset completion: %w", err)
 	}
@@ -189,26 +199,26 @@ JOIN dbo.tbl_account a WITH (UPDLOCK,HOLDLOCK) ON a.NIK=p.NIK
 JOIN dbo.dbAnggota m WITH (HOLDLOCK) ON m.NIK=a.NIK
 WHERE p.TokenHash=@p1`, tokenHash[:]).Scan(&requestID, &nik, &status, &revoked, &expires, &memberStatus, &activated)
 	if errors.Is(err, sql.ErrNoRows) {
-		return domain.ErrPasswordResetTokenInvalid
+		return tx.CommitFailure(ctx, domain.ErrPasswordResetTokenInvalid, auditRecord{Type: "PasswordResetCompleted", FailureCategory: "InvalidCredential"})
 	}
 	if err != nil {
 		return fmt.Errorf("read password reset completion: %w", err)
 	}
 	if status != "Issued" || revoked.Valid || !expires.Valid || !now.UTC().Before(sqlUTC(expires.Time)) {
-		return domain.ErrPasswordResetTokenInvalid
+		return tx.CommitFailure(ctx, domain.ErrPasswordResetTokenInvalid, auditRecord{Type: "PasswordResetCompleted", NIK: nik, FailureCategory: "InvalidCredential"})
 	}
 	if memberStatus != 1 {
-		return domain.ErrMemberInactive
+		return tx.CommitFailure(ctx, domain.ErrMemberInactive, auditRecord{Type: "PasswordResetCompleted", NIK: nik, FailureCategory: "Inactive"})
 	}
 	if !activated.Valid {
-		return domain.ErrPasswordResetTokenInvalid
+		return tx.CommitFailure(ctx, domain.ErrPasswordResetTokenInvalid, auditRecord{Type: "PasswordResetCompleted", NIK: nik, FailureCategory: "InvalidCredential"})
 	}
 	passwordHash, version, err := hash(password)
 	if err != nil {
-		return fmt.Errorf("hash reset password: %w", err)
+		return tx.CommitFailure(ctx, fmt.Errorf("hash reset password: %w", err), auditRecord{Type: "PasswordResetCompleted", NIK: nik, FailureCategory: "Technical"})
 	}
 	if version == 0 || version > 32767 {
-		return errors.New("password pepper version is invalid")
+		return tx.CommitFailure(ctx, errors.New("password pepper version is invalid"), auditRecord{Type: "PasswordResetCompleted", NIK: nik, FailureCategory: "Technical"})
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account SET PasswordHash=@p1,PasswordPepperVersion=@p2,UpdatedAt=@p3 WHERE NIK=@p4`, passwordHash, int16(version), now.UTC(), nik); err != nil {
 		return fmt.Errorf("update account password: %w", err)
@@ -216,13 +226,13 @@ WHERE p.TokenHash=@p1`, tokenHash[:]).Scan(&requestID, &nik, &status, &revoked, 
 	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_password_reset SET Status='Completed',UsedAt=@p1 WHERE ResetRequestID=@p2 AND Status='Issued' AND RevokedAt IS NULL`, now.UTC(), requestID); err != nil {
 		return fmt.Errorf("consume password reset token: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='PasswordReset' WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), nik); err != nil {
+	if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='PasswordReset' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), nik); err != nil {
 		return fmt.Errorf("revoke sessions after password reset: %w", err)
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_refresh_token SET RevokedAt=@p1 WHERE NIK=@p2 AND RevokedAt IS NULL`, now.UTC(), nik); err != nil {
 		return fmt.Errorf("revoke refresh tokens after password reset: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,RequestID) VALUES ('PasswordResetCompleted',@p1,'Success',NULLIF(@p2,''))`, nik, domain.RequestID(ctx)); err != nil {
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: "PasswordResetCompleted", NIK: nik, Outcome: "Success"}); err != nil {
 		return fmt.Errorf("audit password reset completion: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -236,7 +246,7 @@ func (r *PasswordManagementRepository) ChangePassword(ctx context.Context, token
 	if r == nil || r.db == nil || len(currentPassword) == 0 || len(newPassword) == 0 || now.IsZero() || verify == nil || hash == nil {
 		return "", domain.ErrSessionInvalid
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return "", fmt.Errorf("begin password change: %w", err)
 	}
@@ -251,48 +261,48 @@ FROM dbo.tbl_account_session s WITH (UPDLOCK,HOLDLOCK)
 JOIN dbo.tbl_account a WITH (UPDLOCK,HOLDLOCK) ON a.NIK=s.NIK
 JOIN dbo.dbAnggota m WITH (HOLDLOCK) ON m.NIK=a.NIK WHERE s.AccessTokenHash=@p1`, tokenDigest[:]).Scan(&nik, &sessionID, &revoked, &accessExpiry, &refreshExpiry, &email, &storedHash, &version, &memberStatus)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", domain.ErrSessionInvalid
+		return "", tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "PasswordChanged", FailureCategory: "InvalidCredential"})
 	}
 	if err != nil {
 		return "", fmt.Errorf("read password change account: %w", err)
 	}
 	if revoked.Valid || !now.UTC().Before(sqlUTC(accessExpiry)) || !now.UTC().Before(sqlUTC(refreshExpiry)) {
-		return "", domain.ErrSessionInvalid
+		return "", tx.CommitFailure(ctx, domain.ErrSessionInvalid, auditRecord{Type: "PasswordChanged", NIK: nik, SessionID: sessionID, FailureCategory: "InvalidCredential"})
 	}
 	if memberStatus != 1 {
-		return "", domain.ErrMemberInactive
+		return "", tx.CommitFailure(ctx, domain.ErrMemberInactive, auditRecord{Type: "PasswordChanged", NIK: nik, SessionID: sessionID, FailureCategory: "Inactive"})
 	}
 	matched, err := verify(currentPassword, storedHash, uint16(version))
 	if err != nil {
-		return "", fmt.Errorf("verify current password: %w", err)
+		return "", tx.CommitFailure(ctx, fmt.Errorf("verify current password: %w", err), auditRecord{Type: "PasswordChanged", NIK: nik, SessionID: sessionID, FailureCategory: "Technical"})
 	}
 	if !matched {
-		return "", domain.ErrPasswordCurrentInvalid
+		return "", tx.CommitFailure(ctx, domain.ErrPasswordCurrentInvalid, auditRecord{Type: "PasswordChanged", NIK: nik, SessionID: sessionID, FailureCategory: "Credentials"})
 	}
 	same, err := verify(newPassword, storedHash, uint16(version))
 	if err != nil {
-		return "", fmt.Errorf("compare new password: %w", err)
+		return "", tx.CommitFailure(ctx, fmt.Errorf("compare new password: %w", err), auditRecord{Type: "PasswordChanged", NIK: nik, SessionID: sessionID, FailureCategory: "Technical"})
 	}
 	if same {
-		return "", domain.ErrPasswordUnchanged
+		return "", tx.CommitFailure(ctx, domain.ErrPasswordUnchanged, auditRecord{Type: "PasswordChanged", NIK: nik, SessionID: sessionID, FailureCategory: "Validation"})
 	}
 	newHash, newVersion, err := hash(newPassword)
 	if err != nil {
-		return "", fmt.Errorf("hash new password: %w", err)
+		return "", tx.CommitFailure(ctx, fmt.Errorf("hash new password: %w", err), auditRecord{Type: "PasswordChanged", NIK: nik, SessionID: sessionID, FailureCategory: "Technical"})
 	}
 	if newVersion == 0 || newVersion > 32767 {
-		return "", errors.New("password pepper version is invalid")
+		return "", tx.CommitFailure(ctx, errors.New("password pepper version is invalid"), auditRecord{Type: "PasswordChanged", NIK: nik, SessionID: sessionID, FailureCategory: "Technical"})
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account SET PasswordHash=@p1,PasswordPepperVersion=@p2,UpdatedAt=@p3 WHERE NIK=@p4`, newHash, int16(newVersion), now.UTC(), nik); err != nil {
 		return "", fmt.Errorf("update account password: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='PasswordChanged' WHERE NIK=@p2 AND SessionID<>@p3 AND RevokedAt IS NULL`, now.UTC(), nik, sessionID); err != nil {
+	if err = tx.RevokeSessions(ctx, "SessionRevoked", `UPDATE dbo.tbl_account_session SET RevokedAt=@p1,RevokeReason='PasswordChanged' OUTPUT INSERTED.NIK,CONVERT(varchar(36),INSERTED.DeviceID),CONVERT(varchar(36),INSERTED.SessionID) WHERE NIK=@p2 AND SessionID<>@p3 AND RevokedAt IS NULL`, now.UTC(), nik, sessionID); err != nil {
 		return "", fmt.Errorf("revoke other sessions: %w", err)
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_refresh_token SET RevokedAt=@p1 WHERE NIK=@p2 AND SessionID<>@p3 AND RevokedAt IS NULL`, now.UTC(), nik, sessionID); err != nil {
 		return "", fmt.Errorf("revoke other refresh tokens: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,SessionID,Outcome,RequestID) VALUES ('PasswordChanged',@p1,@p2,'Success',NULLIF(@p3,''))`, nik, sessionID, domain.RequestID(ctx)); err != nil {
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: "PasswordChanged", NIK: nik, SessionID: sessionID, Outcome: "Success"}); err != nil {
 		return "", fmt.Errorf("audit password change: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -302,14 +312,23 @@ JOIN dbo.dbAnggota m WITH (HOLDLOCK) ON m.NIK=a.NIK WHERE s.AccessTokenHash=@p1`
 }
 
 // RecordPasswordChangeEmailFailure adds a safe audit event after the committed password update.
-func (r *PasswordManagementRepository) RecordPasswordChangeEmailFailure(ctx context.Context, tokenDigest [sha256.Size]byte) error {
+func (r *PasswordManagementRepository) RecordPasswordChangeEmailFailure(ctx context.Context, tokenDigest [sha256.Size]byte) (resultErr error) {
 	if r == nil || r.db == nil {
 		return errors.New("password management repository unavailable")
 	}
-	_, err := r.db.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID)
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
+	if err != nil {
+		return fmt.Errorf("begin password change notification audit: %w", err)
+	}
+	defer rollbackOnExit(tx, &resultErr)
+	err = tx.CollectAuditRows(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID)
+OUTPUT INSERTED.AuditEventID,INSERTED.OccurredAt,INSERTED.EventType,INSERTED.Outcome,INSERTED.FailureCategory,INSERTED.RequestID
 SELECT 'PasswordChangeEmailFailed',NIK,'Failed','EmailDelivery',NULLIF(@p2,'') FROM dbo.tbl_account_session WHERE AccessTokenHash=@p1`, tokenDigest[:], domain.RequestID(ctx))
 	if err != nil {
 		return fmt.Errorf("audit password change email failure: %w", err)
 	}
-	return nil
+	if len(tx.pending) != 1 {
+		return errors.New("password notification audit subject unavailable")
+	}
+	return tx.Commit()
 }

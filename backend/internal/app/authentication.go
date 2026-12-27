@@ -3,11 +3,15 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/kuswandi-ti/kfcis-atm/backend/internal/config"
+	"github.com/kuswandi-ti/kfcis-atm/backend/internal/domain"
 	"github.com/kuswandi-ti/kfcis-atm/backend/internal/handler"
+	"github.com/kuswandi-ti/kfcis-atm/backend/internal/middleware"
 	"github.com/kuswandi-ti/kfcis-atm/backend/internal/repository"
 	"github.com/kuswandi-ti/kfcis-atm/backend/internal/security"
 	"github.com/kuswandi-ti/kfcis-atm/backend/internal/service"
@@ -15,9 +19,22 @@ import (
 
 // DevelopmentAuthenticationHandler composes only the approved local API.
 // Its process-local rate limits must not be used for multiple instances.
-func DevelopmentAuthenticationHandler(a *App, requestTimeout time.Duration) (http.Handler, error) {
+func DevelopmentAuthenticationHandler(a *App, requestTimeout time.Duration, loggers ...*slog.Logger) (http.Handler, error) {
+	return DevelopmentAuthenticationHandlerWithAudit(a, requestTimeout, nil, loggers...)
+}
+
+// DevelopmentAuthenticationHandlerWithAudit allows a committed-audit sink to be
+// injected independently of the operational logger, without duplicate log_type.
+func DevelopmentAuthenticationHandlerWithAudit(a *App, requestTimeout time.Duration, sink domain.AuthenticationAuditSink, loggers ...*slog.Logger) (http.Handler, error) {
 	if a == nil || a.Environment() != "development" || a.Database() == nil || requestTimeout <= 0 {
 		return nil, errors.New("single-instance development application and timeout are required")
+	}
+	if sink == nil {
+		sink = NewAuthenticationAuditSink(os.Stderr, a.LogLevel(), a.Environment())
+	}
+	logger, err := selectLogger(a.Environment(), a.LogLevel(), loggers)
+	if err != nil {
+		return nil, err
 	}
 	pepper, err := config.LoadPasswordPepperConfig()
 	if err != nil {
@@ -51,11 +68,11 @@ func DevelopmentAuthenticationHandler(a *App, requestTimeout time.Duration) (htt
 	if err != nil {
 		return nil, err
 	}
-	activation, err := repository.NewActivationRepository(a.Database())
+	activation, err := repository.NewActivationRepository(a.Database(), sink)
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := repository.NewSessionRepository(a.Database())
+	sessions, err := repository.NewSessionRepository(a.Database(), sink)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +80,7 @@ func DevelopmentAuthenticationHandler(a *App, requestTimeout time.Duration) (htt
 	if err != nil {
 		return nil, err
 	}
-	audit, err := repository.NewAuthenticationAudit(a.Database())
+	audit, err := repository.NewAuthenticationAudit(a.Database(), sink)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +132,7 @@ func DevelopmentAuthenticationHandler(a *App, requestTimeout time.Duration) (htt
 	if err != nil {
 		return nil, err
 	}
-	passwordsRepo, err := repository.NewPasswordManagementRepository(a.Database())
+	passwordsRepo, err := repository.NewPasswordManagementRepository(a.Database(), sink)
 	if err != nil {
 		return nil, err
 	}
@@ -123,11 +140,11 @@ func DevelopmentAuthenticationHandler(a *App, requestTimeout time.Duration) (htt
 	if err != nil {
 		return nil, err
 	}
-	passwordChanger, err := service.NewPasswordChangeService(passwordsRepo, passwords, sender)
+	passwordChanger, err := service.NewPasswordChangeService(passwordsRepo, passwords, sender, logger)
 	if err != nil {
 		return nil, err
 	}
-	passwordResetter, err := service.NewPasswordResetService(passwordsRepo, passwords, sender, linkBase)
+	passwordResetter, err := service.NewPasswordResetService(passwordsRepo, passwords, sender, linkBase, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +242,12 @@ func DevelopmentAuthenticationHandler(a *App, requestTimeout time.Duration) (htt
 	if err != nil {
 		return nil, err
 	}
+	limited, err = withDevelopmentHealth(a, requestTimeout, limited)
+	if err != nil {
+		return nil, err
+	}
+	limited = middleware.Recovery(limited, logger)
+	limited = middleware.AccessLogging(limited, logger)
 	limited = handler.RequestID(limited)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)

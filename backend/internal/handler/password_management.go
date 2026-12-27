@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/kuswandi-ti/kfcis-atm/backend/internal/domain"
-	"github.com/kuswandi-ti/kfcis-atm/backend/internal/service"
 )
 
 type passwordChanger interface {
@@ -155,20 +154,6 @@ func (h *PasswordManagement) Change(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PasswordManagement) writeFailure(w http.ResponseWriter, _ *http.Request, err error) {
-	retryable := false
-	switch {
-	case errors.Is(err, domain.ErrPasswordManagementInvalid), errors.Is(err, service.ErrPasswordPolicy), errors.Is(err, service.ErrPasswordConfirmation), errors.Is(err, domain.ErrPasswordUnchanged):
-		status, value := NewValidationError("")
-		_ = WriteError(w, status, value)
-	case errors.Is(err, domain.ErrPasswordCurrentInvalid), errors.Is(err, domain.ErrPasswordResetTokenInvalid), errors.Is(err, domain.ErrSessionInvalid):
-		_ = WriteError(w, http.StatusUnauthorized, APIError{Code: "INVALID_CREDENTIALS", Message: "Kredensial tidak valid atau telah kedaluwarsa.", Retryable: &retryable})
-	case errors.Is(err, domain.ErrMemberInactive):
-		_ = WriteError(w, http.StatusForbidden, APIError{Code: "MEMBER_INACTIVE", Message: "Keanggotaan Anda tidak aktif.", Retryable: &retryable})
-	case errors.Is(err, domain.ErrPasswordResetRateLimited):
-		retryable = true
-		_ = WriteError(w, http.StatusTooManyRequests, APIError{Code: "RATE_LIMIT_EXCEEDED", Message: "Terlalu banyak permintaan. Silakan coba kembali nanti.", Retryable: &retryable})
-	default:
-		status, value := NewServiceUnavailableError("")
-		_ = WriteError(w, status, value)
-	}
+	status, value := MapPasswordManagementError(err)
+	_ = WriteFailure(w, err, status, value)
 }

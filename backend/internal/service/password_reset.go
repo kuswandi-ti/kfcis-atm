@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"log/slog"
 	"net/mail"
 	"net/url"
 	"strings"
@@ -32,13 +33,14 @@ type PasswordResetService struct {
 	hasher     passwordHasher
 	sender     passwordResetEmailSender
 	linkBase   string
+	logger     *slog.Logger
 }
 
-func NewPasswordResetService(repository passwordResetRepository, hasher passwordHasher, sender passwordResetEmailSender, linkBase string) (*PasswordResetService, error) {
-	if repository == nil || hasher == nil || sender == nil {
+func NewPasswordResetService(repository passwordResetRepository, hasher passwordHasher, sender passwordResetEmailSender, linkBase string, logger *slog.Logger) (*PasswordResetService, error) {
+	if repository == nil || hasher == nil || sender == nil || logger == nil {
 		return nil, errors.New("password reset dependencies are required")
 	}
-	return &PasswordResetService{repository: repository, hasher: hasher, sender: sender, linkBase: strings.TrimSpace(linkBase)}, nil
+	return &PasswordResetService{repository: repository, hasher: hasher, sender: sender, linkBase: strings.TrimSpace(linkBase), logger: logger}, nil
 }
 
 // Request returns the same successful result for registered and unregistered email addresses.
@@ -64,7 +66,10 @@ func (s *PasswordResetService) Request(ctx context.Context, email string, now ti
 		err = s.sender.SendPasswordReset(ctx, delivery.Email, link, delivery.RequestID)
 	}
 	// Provider/configuration failures do not change the generic request response.
-	_ = s.repository.RecordPasswordResetDelivery(ctx, delivery.RequestID, err == nil)
+	if auditErr := s.repository.RecordPasswordResetDelivery(ctx, delivery.RequestID, err == nil); auditErr != nil {
+		s.logger.ErrorContext(ctx, "authentication audit persistence failed", "request_id", domain.RequestID(ctx),
+			"event_type", "PasswordResetDelivery", "error", "audit_write_failed")
+	}
 	return nil
 }
 

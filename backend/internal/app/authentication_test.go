@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kuswandi-ti/kfcis-atm/backend/internal/config"
 )
 
 func authenticationTestSettings(t *testing.T) {
@@ -39,7 +41,7 @@ func TestDevelopmentAuthenticationComposition(t *testing.T) {
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	a := &App{environment: "development", databaseHandle: db}
+	a := &App{environment: "development", databaseHandle: db, databaseConfig: config.DatabaseConfig{ConnectTimeout: time.Second}}
 	h, err := DevelopmentAuthenticationHandler(a, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +93,7 @@ func TestDevelopmentAuthenticationRejectsConfiguration(t *testing.T) {
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	a := &App{environment: "development", databaseHandle: db}
+	a := &App{environment: "development", databaseHandle: db, databaseConfig: config.DatabaseConfig{ConnectTimeout: time.Second}}
 	for _, key := range []string{"AUTH_PASSWORD_PEPPER_KEYS_JSON", "AUTH_OTP_HMAC_KEYS_JSON", "RESEND_API_KEY", "AUTH_ACTIVATION_TEMPORARY_PASSWORD"} {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv(key, "")
