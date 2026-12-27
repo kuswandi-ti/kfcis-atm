@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kfcis_atm/app/app_config_provider.dart';
@@ -21,6 +22,10 @@ Widget createApplication({String? flavor = appFlavor}) {
 
 void bootstrap() {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    final license = await rootBundle.loadString('assets/fonts/OFL.txt');
+    yield LicenseEntryWithLineBreaks(const ['Poppins'], license);
+  });
   // Rendering failures must not put the framework's diagnostic text on screen.
   ErrorWidget.builder = (_) => const StartupFailureView();
   runApp(createApplication());
