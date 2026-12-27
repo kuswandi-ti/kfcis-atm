@@ -44,8 +44,11 @@ func TestActivationCompletionUsesDurableVerifiedEmail(t *testing.T) {
 			if tc.want == nil && (!state.committed || len(state.execs) != 3) {
 				t.Fatal("completion did not commit")
 			}
-			if tc.want != nil && (!state.rolledBack || len(state.execs) != 0) {
-				t.Fatal("invalid evidence changed state")
+			if tc.want != nil {
+				if !state.committed || len(state.execs) != 1 {
+					t.Fatal("missing failure audit")
+				}
+				assertOnlyAuditCommitted(t, state)
 			}
 			for _, q := range state.queries {
 				if strings.Contains(q, "tbl_account_otp") {

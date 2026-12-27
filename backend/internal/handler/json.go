@@ -72,6 +72,9 @@ func WriteError(w http.ResponseWriter, status int, apiError APIError) error {
 	if requestID := w.Header().Get("X-Request-ID"); requestID != "" {
 		apiError.RequestID = requestID
 	}
+	if observer, ok := w.(interface{ RecordAPIError(string) }); ok {
+		observer.RecordAPIError(apiError.Code)
+	}
 	return writeJSON(w, status, errorEnvelope{Error: apiError})
 }
 
@@ -85,7 +88,13 @@ func writeJSON(w http.ResponseWriter, status int, value any) error {
 	}
 	body, err := json.Marshal(value)
 	if err != nil {
-		return fmt.Errorf("encode JSON response: %w", err)
+		if observer, ok := w.(interface{ RecordFailureCategory(string) }); ok {
+			observer.RecordFailureCategory("response_encode")
+		}
+		failureStatus, failure := NewInternalError("")
+		// This fixed transport shape cannot contain an unencodable value.
+		writeErr := WriteError(w, failureStatus, failure)
+		return errors.Join(fmt.Errorf("encode JSON response: %w", err), writeErr)
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

@@ -20,13 +20,16 @@ var ErrActivationEmailDuplicate = domain.ErrActivationEmailDuplicate
 var ErrActivationPasswordInvalid = domain.ErrActivationPasswordInvalid
 
 // ActivationRepository persists activation process state in SQL Server.
-type ActivationRepository struct{ db *sql.DB }
+type ActivationRepository struct {
+	db   *sql.DB
+	sink domain.AuthenticationAuditSink
+}
 
-func NewActivationRepository(db *sql.DB) (*ActivationRepository, error) {
-	if db == nil {
+func NewActivationRepository(db *sql.DB, sinks ...domain.AuthenticationAuditSink) (*ActivationRepository, error) {
+	if db == nil || len(sinks) > 1 {
 		return nil, errors.New("activation repository requires a database handle")
 	}
-	return &ActivationRepository{db: db}, nil
+	return &ActivationRepository{db: db, sink: optionalAuditSink(sinks)}, nil
 }
 
 // Status returns a process state only when its activation credential is valid.
@@ -54,7 +57,7 @@ func (r *ActivationRepository) IssueOTP(ctx context.Context, activationID string
 	if r == nil || r.db == nil || activationID == "" || now.IsZero() || send == nil {
 		return errors.New("invalid OTP issuance arguments")
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return fmt.Errorf("begin OTP issuance: %w", err)
 	}
@@ -69,7 +72,7 @@ FROM dbo.tbl_account_activation p WITH (UPDLOCK, HOLDLOCK)
 JOIN dbo.tbl_account a WITH (UPDLOCK, HOLDLOCK) ON a.NIK = p.NIK
 WHERE p.ActivationID = @p1 AND p.ActivationCredentialHash = @p2 AND p.CredentialExpiresAt > @p3 AND p.Status IN ('Ready','InProgress')`, activationID, credentialHash[:], now.UTC()).Scan(&nik, &state.Email, &hash, &version, &state.Status, &lastSent, &state.ResendCount, &lockedUntil)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrActivationCredentialInvalid
+		return tx.CommitFailure(ctx, ErrActivationCredentialInvalid, auditRecord{Type: "OTPIssued", FailureCategory: "InvalidCredential"})
 	}
 	if err != nil {
 		return fmt.Errorf("read OTP issuance prerequisites: %w", err)
@@ -93,12 +96,16 @@ WHERE p.ActivationID = @p1 AND p.ActivationCredentialHash = @p2 AND p.Credential
 		return fmt.Errorf("check activation email uniqueness: %w", err)
 	}
 	state.DuplicateEmail = duplicates > 0
+	event := "OTPIssued"
+	if state.Status == "InProgress" {
+		event = "OTPResent"
+	}
 	issued, err := send(state)
 	if err != nil {
-		return err
+		return tx.CommitFailure(ctx, err, auditRecord{Type: event, NIK: nik, FailureCategory: auditFailureCategory(err)})
 	}
 	if issued.ID == "" || issued.KeyVersion == 0 || issued.KeyVersion > 32767 || issued.SentAt.IsZero() || issued.SentAt.Before(now) || issued.ResendCount < 0 || issued.ResendCount > 5 {
-		return errors.New("invalid issued OTP data")
+		return tx.CommitFailure(ctx, errors.New("invalid issued OTP data"), auditRecord{Type: event, NIK: nik, FailureCategory: "Technical"})
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_otp SET Status = 'Invalidated', InvalidatedAt = @p1, TerminalAt = @p1 WHERE ActivationID = @p2 AND Status = 'Active'`, issued.SentAt.UTC(), activationID)
 	if err != nil {
@@ -112,11 +119,7 @@ WHERE p.ActivationID = @p1 AND p.ActivationCredentialHash = @p2 AND p.Credential
 	if err != nil {
 		return fmt.Errorf("update activation issuance: %w", err)
 	}
-	event := "OTPIssued"
-	if state.Status == "InProgress" {
-		event = "OTPResent"
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,RequestID) VALUES (@p1,@p2,@p3,NULLIF(@p4,''))`, event, nik, "Success", domain.RequestID(ctx)); err != nil {
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: event, NIK: nik, Outcome: "Success"}); err != nil {
 		return fmt.Errorf("audit OTP issuance: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -135,7 +138,7 @@ func (r *ActivationRepository) Complete(ctx context.Context, activationID string
 	if r == nil || r.db == nil || activationID == "" || passwordHash == "" || pepperVersion == 0 || pepperVersion > 32767 || now.IsZero() {
 		return errors.New("invalid activation completion arguments")
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return fmt.Errorf("begin activation completion: %w", err)
 	}
@@ -150,7 +153,7 @@ JOIN dbo.tbl_account a WITH (UPDLOCK, HOLDLOCK) ON a.NIK = p.NIK
 JOIN dbo.dbAnggota m WITH (HOLDLOCK) ON m.NIK = a.NIK
 WHERE p.ActivationID = @p1 AND p.ActivationCredentialHash = @p2 AND p.CredentialExpiresAt > @p3`, activationID, credentialHash[:], now.UTC()).Scan(&nik, &email, &status, &memberStatus, &activationDate, &verifiedEmail, &verifiedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrActivationCredentialInvalid
+		return tx.CommitFailure(ctx, ErrActivationCredentialInvalid, auditRecord{Type: "ActivationCompleted", FailureCategory: "InvalidCredential"})
 	}
 	if err != nil {
 		return fmt.Errorf("read activation completion prerequisites: %w", err)
@@ -159,10 +162,10 @@ WHERE p.ActivationID = @p1 AND p.ActivationCredentialHash = @p2 AND p.Credential
 		return nil
 	}
 	if status != "InProgress" || activationDate.Valid || memberStatus != 1 {
-		return ErrActivationPrerequisite
+		return tx.CommitFailure(ctx, ErrActivationPrerequisite, auditRecord{Type: "ActivationCompleted", NIK: nik, FailureCategory: "Prerequisite"})
 	}
 	if !verifiedAt.Valid || !verifiedEmail.Valid || verifiedEmail.String != email {
-		return ErrActivationPrerequisite
+		return tx.CommitFailure(ctx, ErrActivationPrerequisite, auditRecord{Type: "ActivationCompleted", NIK: nik, FailureCategory: "Prerequisite"})
 	}
 	var duplicates int
 	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM dbo.tbl_account WITH (UPDLOCK, HOLDLOCK) WHERE Email = @p1 AND NIK <> @p2`, email, nik).Scan(&duplicates)
@@ -170,7 +173,7 @@ WHERE p.ActivationID = @p1 AND p.ActivationCredentialHash = @p2 AND p.Credential
 		return fmt.Errorf("check activation email uniqueness: %w", err)
 	}
 	if duplicates > 0 {
-		return ErrActivationEmailDuplicate
+		return tx.CommitFailure(ctx, ErrActivationEmailDuplicate, auditRecord{Type: "ActivationCompleted", NIK: nik, FailureCategory: "DuplicateEmail"})
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account SET PasswordHash = @p1, PasswordPepperVersion = @p2, EmailVerifiedAt = @p3, ActivationDate = @p3, UpdatedAt = @p3 WHERE NIK = @p4`, passwordHash, int16(pepperVersion), now.UTC(), nik)
 	if err != nil {
@@ -180,7 +183,7 @@ WHERE p.ActivationID = @p1 AND p.ActivationCredentialHash = @p2 AND p.Credential
 	if err != nil {
 		return fmt.Errorf("complete activation: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,RequestID) VALUES (@p1,@p2,@p3,NULLIF(@p4,''))`, "ActivationCompleted", nik, "Success", domain.RequestID(ctx)); err != nil {
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: "ActivationCompleted", NIK: nik, Outcome: "Success"}); err != nil {
 		return fmt.Errorf("audit activation completion: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -195,7 +198,7 @@ func (r *ActivationRepository) VerifyOTP(ctx context.Context, activationID strin
 	if r == nil || r.db == nil || activationID == "" || now.IsZero() || decide == nil {
 		return false, errors.New("invalid OTP verification arguments")
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return false, fmt.Errorf("begin OTP verification: %w", err)
 	}
@@ -212,16 +215,16 @@ JOIN dbo.tbl_account ac WITH (UPDLOCK, HOLDLOCK) ON ac.NIK = a.NIK
 WHERE a.ActivationID = @p1 AND a.ActivationCredentialHash = @p2 AND a.CredentialExpiresAt > @p3
   AND a.Status IN ('Ready', 'InProgress') AND o.Status = 'Active'`, activationID, credentialHash[:], now.UTC()).Scan(&otpID, &hash, &version, &state.ExpiresAt, &state.FailedAttempts, &nik, &currentEmail, &issueEmail)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return false, tx.CommitFailure(ctx, nil, auditRecord{Type: "OTPVerify", FailureCategory: "InvalidCredential"})
 	}
 	if err != nil {
 		return false, fmt.Errorf("read active OTP: %w", err)
 	}
 	if !issueEmail.Valid || issueEmail.String != currentEmail {
-		return false, nil
+		return false, tx.CommitFailure(ctx, nil, auditRecord{Type: "OTPVerify", NIK: nik, FailureCategory: "EmailMismatch"})
 	}
 	if len(hash) != sha256.Size || version <= 0 {
-		return false, errors.New("invalid stored OTP data")
+		return false, tx.CommitFailure(ctx, errors.New("invalid stored OTP data"), auditRecord{Type: "OTPVerify", NIK: nik, FailureCategory: "Technical"})
 	}
 	copy(state.Hash[:], hash)
 	state.KeyVersion = uint16(version)
@@ -229,10 +232,10 @@ WHERE a.ActivationID = @p1 AND a.ActivationCredentialHash = @p2 AND a.Credential
 	state.ExpiresAt = time.Date(state.ExpiresAt.Year(), state.ExpiresAt.Month(), state.ExpiresAt.Day(), state.ExpiresAt.Hour(), state.ExpiresAt.Minute(), state.ExpiresAt.Second(), state.ExpiresAt.Nanosecond(), time.UTC)
 	decision, err := decide(state)
 	if err != nil {
-		return false, err
+		return false, tx.CommitFailure(ctx, err, auditRecord{Type: "OTPVerify", NIK: nik, FailureCategory: auditFailureCategory(err)})
 	}
 	if decision.FailedAttempts < 0 || decision.FailedAttempts > 3 || (decision.Status != "Active" && decision.Status != "Verified" && decision.Status != "Expired" && decision.Status != "Locked") || (decision.Status == "Active") != (decision.TerminalAt == nil) || (decision.Status == "Verified") != (decision.VerifiedAt != nil) {
-		return false, errors.New("invalid OTP transition")
+		return false, tx.CommitFailure(ctx, errors.New("invalid OTP transition"), auditRecord{Type: "OTPVerify", NIK: nik, FailureCategory: "Technical"})
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE dbo.tbl_account_otp SET Status = @p1, FailedAttempts = @p2, VerifiedAt = @p3, TerminalAt = @p4 WHERE OTPID = @p5`, decision.Status, decision.FailedAttempts, decision.VerifiedAt, decision.TerminalAt, otpID)
 	if err != nil {
@@ -247,8 +250,17 @@ WHERE a.ActivationID = @p1 AND a.ActivationCredentialHash = @p2 AND a.Credential
 	if decision.Status == "Verified" {
 		outcome, category = "Success", ""
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,NULLIF(@p4,''),NULLIF(@p5,''))`, "OTPVerify", nik, outcome, category, domain.RequestID(ctx)); err != nil {
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: "OTPVerify", NIK: nik, Outcome: outcome, FailureCategory: category}); err != nil {
 		return false, fmt.Errorf("audit OTP verification: %w", err)
+	}
+	if decision.Status == "Expired" || decision.Status == "Locked" {
+		event := "OTPExpired"
+		if decision.Status == "Locked" {
+			event = "OTPLocked"
+		}
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: event, NIK: nik, Outcome: "Failed", FailureCategory: decision.Status}); err != nil {
+			return false, fmt.Errorf("audit terminal OTP: %w", err)
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return false, fmt.Errorf("commit OTP verification: %w", err)
@@ -263,7 +275,7 @@ func (r *ActivationRepository) StartOrRotate(ctx context.Context, nik, newID str
 	if r == nil || r.db == nil || nik == "" || newID == "" || issuedAt.IsZero() || !expiresAt.After(issuedAt) || verify == nil {
 		return "", errors.New("invalid activation start arguments")
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := beginAuditTx(ctx, r.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, r.sink)
 	if err != nil {
 		return "", fmt.Errorf("begin activation transaction: %w", err)
 	}
@@ -277,23 +289,24 @@ func (r *ActivationRepository) StartOrRotate(ctx context.Context, nik, newID str
 FROM dbo.dbAnggota m WITH (HOLDLOCK)
 LEFT JOIN dbo.tbl_account a WITH (UPDLOCK,HOLDLOCK) ON a.NIK=m.NIK WHERE m.NIK=@p1`, nik).Scan(&accountNIK, &passwordHash, &pepperVersion, &activationDate, &memberStatus)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", domain.ErrInvalidCredentials
+		return "", tx.CommitFailure(ctx, domain.ErrInvalidCredentials, auditRecord{Type: "ActivationStart", FailureCategory: "Credentials"})
 	}
 	if err != nil {
 		return "", fmt.Errorf("read activation account: %w", err)
 	}
 	if !accountNIK.Valid {
-		return "", ErrActivationNotPrepared
+		return "", tx.CommitFailure(ctx, ErrActivationNotPrepared, auditRecord{Type: "ActivationStart", FailureCategory: "NotPrepared"})
 	}
+	nik = accountNIK.String
 	if memberStatus != 1 {
-		return "", domain.ErrMemberInactive
+		return "", tx.CommitFailure(ctx, domain.ErrMemberInactive, auditRecord{Type: "ActivationStart", NIK: nik, FailureCategory: "Inactive"})
 	}
 	matched, err := verify(passwordHash.String, uint16(pepperVersion.Int16))
 	if err != nil {
-		return "", fmt.Errorf("verify temporary password: %w", err)
+		return "", tx.CommitFailure(ctx, fmt.Errorf("verify temporary password: %w", err), auditRecord{Type: "ActivationStart", NIK: nik, FailureCategory: "Technical"})
 	}
 	if !matched {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,FailureCategory,RequestID) VALUES (@p1,@p2,@p3,@p4,NULLIF(@p5,''))`, "ActivationStart", nik, "Failed", "Credentials", domain.RequestID(ctx)); err != nil {
+		if _, err = tx.RecordAudit(ctx, auditRecord{Type: "ActivationStart", NIK: nik, Outcome: "Failed", FailureCategory: "Credentials"}); err != nil {
 			return "", fmt.Errorf("audit failed activation start: %w", err)
 		}
 		if err = tx.Commit(); err != nil {
@@ -302,7 +315,7 @@ LEFT JOIN dbo.tbl_account a WITH (UPDLOCK,HOLDLOCK) ON a.NIK=m.NIK WHERE m.NIK=@
 		return "", ErrActivationPasswordInvalid
 	}
 	if activationDate.Valid {
-		return "", ErrAlreadyActivated
+		return "", tx.CommitFailure(ctx, ErrAlreadyActivated, auditRecord{Type: "ActivationStart", NIK: nik, FailureCategory: "AlreadyActivated"})
 	}
 	var activationID string
 	err = tx.QueryRowContext(ctx, `SELECT CONVERT(varchar(36), ActivationID) FROM dbo.tbl_account_activation WITH (UPDLOCK, HOLDLOCK) WHERE NIK = @p1 AND Status IN ('Ready', 'InProgress')`, nik).Scan(&activationID)
@@ -318,7 +331,7 @@ LEFT JOIN dbo.tbl_account a WITH (UPDLOCK,HOLDLOCK) ON a.NIK=m.NIK WHERE m.NIK=@
 	if err != nil {
 		return "", fmt.Errorf("persist activation credential: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO dbo.tbl_auth_audit_log (EventType,NIK,Outcome,RequestID) VALUES (@p1,@p2,@p3,NULLIF(@p4,''))`, "ActivationStart", nik, "Success", domain.RequestID(ctx)); err != nil {
+	if _, err = tx.RecordAudit(ctx, auditRecord{Type: "ActivationStart", NIK: nik, Outcome: "Success"}); err != nil {
 		return "", fmt.Errorf("audit activation start: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

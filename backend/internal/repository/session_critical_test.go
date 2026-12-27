@@ -15,16 +15,27 @@ import (
 )
 
 type criticalSessionState struct {
-	rows       [][]driver.Value
-	queries    []string
-	execs      []string
-	execArgs   [][]driver.NamedValue
-	failExec   bool
-	failAt     int
-	beginErr   error
-	commitErr  error
-	committed  bool
-	rolledBack bool
+	rows                   [][]driver.Value
+	queryResults           [][][]driver.Value
+	queryFailureAt         int
+	queries                []string
+	execs                  []string
+	execArgs               [][]driver.NamedValue
+	failExec               bool
+	failAt                 int
+	beginErr               error
+	commitErr              error
+	committed              bool
+	rolledBack             bool
+	auditSeq               int64
+	revocations            [][][]driver.Value
+	auditOverride          [][]driver.Value
+	currentTx              *criticalSessionTx
+	persistedAudits        []domain.AuthenticationAuditEvent
+	committedStatements    []string
+	deliverySubject        *string
+	auditIterationErr      error
+	revocationIterationErr error
 }
 type criticalSessionConnector struct{ state *criticalSessionState }
 
@@ -49,13 +60,75 @@ func (c *criticalSessionConn) Begin() (driver.Tx, error) {
 	if c.state.beginErr != nil {
 		return nil, c.state.beginErr
 	}
-	return &criticalSessionTx{state: c.state}, nil
+	tx := &criticalSessionTx{state: c.state}
+	c.state.currentTx = tx
+	return tx, nil
 }
 func (c *criticalSessionConn) BeginTx(context.Context, driver.TxOptions) (driver.Tx, error) {
 	return c.Begin()
 }
-func (c *criticalSessionConn) QueryContext(_ context.Context, q string, _ []driver.NamedValue) (driver.Rows, error) {
+func (c *criticalSessionConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
+	if strings.HasPrefix(q, "UPDATE dbo.tbl_account_password_reset SET DeliveryStatus") {
+		if _, err := c.ExecContext(ctx, q, args); err != nil {
+			return nil, err
+		}
+		var values [][]driver.Value
+		if c.state.deliverySubject != nil {
+			values = [][]driver.Value{{*c.state.deliverySubject}}
+		}
+		return &fixtureRows{columns: []string{"NIK"}, values: values}, nil
+	}
+	if strings.Contains(q, "OUTPUT INSERTED.AuditEventID") {
+		if _, err := c.ExecContext(ctx, q, args); err != nil {
+			return nil, err
+		}
+		c.state.auditSeq++
+		if c.state.auditOverride != nil {
+			return &fixtureRows{columns: []string{"id", "at", "type", "outcome", "category", "request"}, values: c.state.auditOverride, iterationError: c.state.auditIterationErr}, nil
+		}
+		if len(args) == 7 {
+			event := domain.AuthenticationAuditEvent{ID: c.state.auditSeq, OccurredAt: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC), Type: args[0].Value.(string), Outcome: args[4].Value.(string), FailureCategory: args[5].Value.(string), RequestID: args[6].Value.(string)}
+			if c.state.currentTx != nil {
+				c.state.currentTx.audits = append(c.state.currentTx.audits, event)
+			}
+			return auditFixtureRows(event.ID, event.Type, event.Outcome, event.FailureCategory, event.RequestID), nil
+		}
+		if strings.Contains(q, "PasswordChangeEmailFailed") && len(args) == 2 {
+			event := domain.AuthenticationAuditEvent{ID: c.state.auditSeq, OccurredAt: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC), Type: "PasswordChangeEmailFailed", Outcome: "Failed", FailureCategory: "EmailDelivery", RequestID: args[1].Value.(string)}
+			if c.state.currentTx != nil {
+				c.state.currentTx.audits = append(c.state.currentTx.audits, event)
+			}
+			return auditFixtureRows(c.state.auditSeq, "PasswordChangeEmailFailed", "Failed", "EmailDelivery", args[1].Value), nil
+		}
+		return nil, errors.New("unexpected audit projection")
+	}
+	if strings.Contains(q, "OUTPUT INSERTED.NIK") {
+		if _, err := c.ExecContext(ctx, q, args); err != nil {
+			return nil, err
+		}
+		var values [][]driver.Value
+		if len(c.state.revocations) > 0 {
+			values = c.state.revocations[0]
+			c.state.revocations = c.state.revocations[1:]
+		}
+		return &fixtureRows{columns: []string{"NIK", "DeviceID", "SessionID"}, values: values, iterationError: c.state.revocationIterationErr}, nil
+	}
 	c.state.queries = append(c.state.queries, q)
+	if c.state.queryFailureAt > 0 && len(c.state.queries) == c.state.queryFailureAt {
+		return nil, errors.New("synthetic query failure")
+	}
+	if len(c.state.queryResults) > 0 {
+		values := c.state.queryResults[0]
+		c.state.queryResults = c.state.queryResults[1:]
+		cols := []string{"value"}
+		if len(values) > 0 {
+			cols = make([]string, len(values[0]))
+			for i := range cols {
+				cols[i] = fmt.Sprintf("c%d", i)
+			}
+		}
+		return &fixtureRows{columns: cols, values: values}, nil
+	}
 	if len(c.state.rows) == 0 {
 		return nil, errors.New("unexpected query")
 	}
@@ -76,19 +149,42 @@ func (c *criticalSessionConn) ExecContext(_ context.Context, q string, args []dr
 	if c.state.failExec || (c.state.failAt > 0 && len(c.state.execs) == c.state.failAt) {
 		return nil, errors.New("synthetic database error")
 	}
+	if tx := c.state.currentTx; tx != nil {
+		tx.statements = append(tx.statements, q)
+		if q == "SAVE TRANSACTION before_device_changes" {
+			tx.savedStatements = len(tx.statements)
+			tx.savedAudits = len(tx.audits)
+		}
+		if q == "ROLLBACK TRANSACTION before_device_changes" {
+			tx.statements = tx.statements[:tx.savedStatements]
+			tx.audits = tx.audits[:tx.savedAudits]
+		}
+	}
 	return driver.RowsAffected(1), nil
 }
 
-type criticalSessionTx struct{ state *criticalSessionState }
+type criticalSessionTx struct {
+	state                        *criticalSessionState
+	statements                   []string
+	audits                       []domain.AuthenticationAuditEvent
+	savedStatements, savedAudits int
+}
 
 func (t *criticalSessionTx) Commit() error {
 	if t.state.commitErr != nil {
 		return t.state.commitErr
 	}
 	t.state.committed = true
+	t.state.persistedAudits = append(t.state.persistedAudits, t.audits...)
+	t.state.committedStatements = append(t.state.committedStatements, t.statements...)
+	t.state.currentTx = nil
 	return nil
 }
-func (t *criticalSessionTx) Rollback() error { t.state.rolledBack = true; return nil }
+func (t *criticalSessionTx) Rollback() error {
+	t.state.rolledBack = true
+	t.state.currentTx = nil
+	return nil
+}
 
 func TestRefreshTransactionReuseExpiryAndInactive(t *testing.T) {
 	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
@@ -104,7 +200,7 @@ func TestRefreshTransactionReuseExpiryAndInactive(t *testing.T) {
 	}{
 		{"rotation", nil, 1, false, false, nil, true, 4},
 		{"reuse", now, 1, false, false, domain.ErrSessionInvalid, true, 3},
-		{"expired", nil, 1, true, false, domain.ErrSessionInvalid, false, 0},
+		{"expired", nil, 1, true, false, domain.ErrSessionInvalid, true, 1},
 		{"inactive", nil, 2, false, false, domain.ErrMemberInactive, true, 2},
 		{"database failure", nil, 1, false, true, nil, false, 1},
 	} {
@@ -150,8 +246,8 @@ func TestDeviceLogoutChecksOwnershipAndCurrentSession(t *testing.T) {
 		want      error
 		committed bool
 	}{
-		{"other account", nil, domain.ErrDeviceNotFound, false},
-		{"current device", []driver.Value{caller}, domain.ErrCannotRevokeCurrent, false},
+		{"other account", nil, domain.ErrDeviceNotFound, true},
+		{"current device", []driver.Value{caller}, domain.ErrCannotRevokeCurrent, true},
 		{"own other device", []driver.Value{other}, nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -171,7 +267,10 @@ func TestDeviceLogoutChecksOwnershipAndCurrentSession(t *testing.T) {
 			if len(state.queries) != 2 || !strings.Contains(state.queries[1], "NIK=@p2") {
 				t.Fatal("ownership check missing")
 			}
-			if tc.committed && (len(state.execs) != 3 || !strings.Contains(state.execs[0], "SessionID<>@p4")) {
+			if tc.want != nil {
+				assertOnlyAuditCommitted(t, state)
+			}
+			if tc.want == nil && (len(state.execs) != 3 || !strings.Contains(state.execs[0], "SessionID<>@p4")) {
 				t.Fatal("caller session exclusion missing")
 			}
 		})
@@ -191,8 +290,8 @@ func TestValidateAccessRevokesInactiveAndRejectsExpiredSessions(t *testing.T) {
 		execs   int
 	}{
 		{"valid", 1, nil, false, false, nil, true, 2},
-		{"expired", 1, nil, true, false, domain.ErrSessionInvalid, false, 0},
-		{"revoked", 1, now, false, false, domain.ErrSessionInvalid, false, 0},
+		{"expired", 1, nil, true, false, domain.ErrSessionInvalid, true, 1},
+		{"revoked", 1, now, false, false, domain.ErrSessionInvalid, true, 1},
 		{"inactive", 2, nil, false, false, domain.ErrMemberInactive, true, 2},
 		{"database failure", 1, nil, false, true, nil, false, 1},
 	} {
@@ -234,7 +333,7 @@ func TestLogoutCurrentIsIdempotentAndRevokesRefreshTokens(t *testing.T) {
 		commit  bool
 		execs   int
 	}{
-		{"active", nil, false, nil, true, 3}, {"already revoked", now, false, nil, false, 0}, {"expired", nil, true, domain.ErrSessionInvalid, false, 0},
+		{"active", nil, false, nil, true, 3}, {"already revoked", now, false, nil, true, 1}, {"expired", nil, true, domain.ErrSessionInvalid, true, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			state := &criticalSessionState{rows: [][]driver.Value{{"session-id", "synthetic", tc.revoked, tc.expired}}}
@@ -352,9 +451,9 @@ func TestReadDevicesEnforcesOwnershipAndMemberStatus(t *testing.T) {
 		execs   int
 	}{
 		{"list", 1, nil, false, "", 0, nil, true, 2},
-		{"other account device", 1, nil, false, "foreign", 0, domain.ErrDeviceNotFound, false, 2},
-		{"expired session", 1, nil, true, "", 0, domain.ErrSessionInvalid, false, 0},
-		{"revoked session", 1, now, false, "", 0, domain.ErrSessionInvalid, false, 0},
+		{"other account device", 1, nil, false, "foreign", 0, domain.ErrDeviceNotFound, true, 3},
+		{"expired session", 1, nil, true, "", 0, domain.ErrSessionInvalid, true, 1},
+		{"revoked session", 1, now, false, "", 0, domain.ErrSessionInvalid, true, 1},
 		{"inactive member", 2, nil, false, "", 0, domain.ErrMemberInactive, true, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -376,6 +475,12 @@ func TestReadDevicesEnforcesOwnershipAndMemberStatus(t *testing.T) {
 			_, _, err := repo.ReadDevices(correlatedTestContext(), [32]byte{}, tc.target, now)
 			if !errors.Is(err, tc.want) || state.committed != tc.commit || len(state.execs) != tc.execs {
 				t.Fatalf("error=%v committed=%v statements=%d", err, state.committed, len(state.execs))
+			}
+			if tc.name == "other account device" {
+				assertOnlyAuditCommitted(t, state)
+				if !state.rolledBack {
+					t.Fatal("foreign device read retained activity updates")
+				}
 			}
 			if tc.name == "other account device" && !strings.Contains(state.queries[1], "NIK=@p2") {
 				t.Fatal("ownership check missing")

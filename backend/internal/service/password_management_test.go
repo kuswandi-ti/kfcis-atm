@@ -1,10 +1,14 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
+	"io"
+	"log/slog"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +25,7 @@ type passwordResetRepositoryFake struct {
 	completed    bool
 	status       domain.PasswordResetStatus
 	statusCalled bool
+	recordErr    error
 }
 
 func (f *passwordResetRepositoryFake) IssuePasswordReset(_ context.Context, _ string, id string, digest [sha256.Size]byte, _ time.Time) (*domain.PasswordResetDelivery, error) {
@@ -38,7 +43,7 @@ func (f *passwordResetRepositoryFake) IssuePasswordReset(_ context.Context, _ st
 
 func (f *passwordResetRepositoryFake) RecordPasswordResetDelivery(_ context.Context, _ string, delivered bool) error {
 	f.recorded = &delivered
-	return nil
+	return f.recordErr
 }
 
 func (f *passwordResetRepositoryFake) ValidatePasswordReset(context.Context, [sha256.Size]byte, time.Time) error {
@@ -70,6 +75,7 @@ type passwordChangeRepositoryFake struct {
 	changeErr error
 	changed   bool
 	emailFail bool
+	recordErr error
 }
 
 func (f *passwordChangeRepositoryFake) ChangePassword(_ context.Context, _ [sha256.Size]byte, _, _ []byte, _ time.Time, _ func([]byte, string, uint16) (bool, error), _ func([]byte) (string, uint16, error)) (string, error) {
@@ -82,7 +88,7 @@ func (f *passwordChangeRepositoryFake) ChangePassword(_ context.Context, _ [sha2
 
 func (f *passwordChangeRepositoryFake) RecordPasswordChangeEmailFailure(context.Context, [sha256.Size]byte) error {
 	f.emailFail = true
-	return nil
+	return f.recordErr
 }
 
 type passwordHasherFake struct{}
@@ -122,7 +128,7 @@ func TestValidatePersonalPassword(t *testing.T) {
 func TestPasswordResetRequestUsesFragmentAndKeepsGenericProviderFailure(t *testing.T) {
 	repository := &passwordResetRepositoryFake{delivery: &domain.PasswordResetDelivery{Email: "member@example.invalid"}}
 	sender := &passwordResetSenderFake{err: errors.New("provider unavailable")}
-	service, err := NewPasswordResetService(repository, passwordHasherFake{}, sender, "https://app.example.invalid/reset")
+	service, err := NewPasswordResetService(repository, passwordHasherFake{}, sender, "https://app.example.invalid/reset", passwordAuditLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +157,7 @@ func TestPasswordResetRequestUsesFragmentAndKeepsGenericProviderFailure(t *testi
 func TestPasswordResetUnknownEmailHasNoDeliveryAndReturnsGenericSuccess(t *testing.T) {
 	repository := &passwordResetRepositoryFake{}
 	sender := &passwordResetSenderFake{}
-	service, err := NewPasswordResetService(repository, passwordHasherFake{}, sender, "https://app.example.invalid/reset")
+	service, err := NewPasswordResetService(repository, passwordHasherFake{}, sender, "https://app.example.invalid/reset", passwordAuditLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +171,7 @@ func TestPasswordResetUnknownEmailHasNoDeliveryAndReturnsGenericSuccess(t *testi
 
 func TestPasswordResetValidateAndStatusUseOpaqueToken(t *testing.T) {
 	repository := &passwordResetRepositoryFake{status: domain.PasswordResetStatus{Status: "pending"}}
-	service, err := NewPasswordResetService(repository, passwordHasherFake{}, &passwordResetSenderFake{}, "https://app.example.invalid/reset")
+	service, err := NewPasswordResetService(repository, passwordHasherFake{}, &passwordResetSenderFake{}, "https://app.example.invalid/reset", passwordAuditLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +193,7 @@ func TestPasswordResetValidateAndStatusUseOpaqueToken(t *testing.T) {
 
 func TestPasswordResetRequestPropagatesQuotaFailure(t *testing.T) {
 	repository := &passwordResetRepositoryFake{issueErr: domain.ErrPasswordResetRateLimited}
-	service, err := NewPasswordResetService(repository, passwordHasherFake{}, &passwordResetSenderFake{}, "https://app.example.invalid/reset")
+	service, err := NewPasswordResetService(repository, passwordHasherFake{}, &passwordResetSenderFake{}, "https://app.example.invalid/reset", passwordAuditLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +205,7 @@ func TestPasswordResetRequestPropagatesQuotaFailure(t *testing.T) {
 func TestPasswordResetRequestWithoutConfiguredLinkRecordsFailedDelivery(t *testing.T) {
 	repository := &passwordResetRepositoryFake{delivery: &domain.PasswordResetDelivery{Email: "member@example.invalid"}}
 	sender := &passwordResetSenderFake{}
-	service, err := NewPasswordResetService(repository, passwordHasherFake{}, sender, "")
+	service, err := NewPasswordResetService(repository, passwordHasherFake{}, sender, "", passwordAuditLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +219,7 @@ func TestPasswordResetRequestWithoutConfiguredLinkRecordsFailedDelivery(t *testi
 
 func TestPasswordChangeEmailFailureDoesNotUndoCommittedChange(t *testing.T) {
 	repository := &passwordChangeRepositoryFake{}
-	service, err := NewPasswordChangeService(repository, passwordHasherFake{}, passwordChangeSenderFake{err: errors.New("provider unavailable")})
+	service, err := NewPasswordChangeService(repository, passwordHasherFake{}, passwordChangeSenderFake{err: errors.New("provider unavailable")}, passwordAuditLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +234,7 @@ func TestPasswordChangeEmailFailureDoesNotUndoCommittedChange(t *testing.T) {
 
 func TestPasswordChangeRejectsUnchangedAndInvalidCurrentPassword(t *testing.T) {
 	repository := &passwordChangeRepositoryFake{changeErr: domain.ErrPasswordCurrentInvalid}
-	service, err := NewPasswordChangeService(repository, passwordHasherFake{}, passwordChangeSenderFake{})
+	service, err := NewPasswordChangeService(repository, passwordHasherFake{}, passwordChangeSenderFake{}, passwordAuditLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +251,7 @@ func TestPasswordChangeRejectsUnchangedAndInvalidCurrentPassword(t *testing.T) {
 
 func TestPasswordResetCompleteAllowsSamePasswordAsPrevious(t *testing.T) {
 	repository := &passwordResetRepositoryFake{}
-	service, err := NewPasswordResetService(repository, passwordHasherFake{}, &passwordResetSenderFake{}, "https://app.example.invalid/reset")
+	service, err := NewPasswordResetService(repository, passwordHasherFake{}, &passwordResetSenderFake{}, "https://app.example.invalid/reset", passwordAuditLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,5 +264,80 @@ func TestPasswordResetCompleteAllowsSamePasswordAsPrevious(t *testing.T) {
 	}
 	if !repository.completed {
 		t.Fatal("reset repository was not called")
+	}
+}
+
+func passwordAuditLogger() *slog.Logger { return slog.New(slog.NewJSONHandler(io.Discard, nil)) }
+
+func TestPasswordServicesRequireAuditFailureLogger(t *testing.T) {
+	if _, err := NewPasswordChangeService(&passwordChangeRepositoryFake{}, passwordHasherFake{}, passwordChangeSenderFake{}, nil); err == nil {
+		t.Fatal("password change accepted missing audit failure logger")
+	}
+	if _, err := NewPasswordResetService(&passwordResetRepositoryFake{}, passwordHasherFake{}, &passwordResetSenderFake{}, "", nil); err == nil {
+		t.Fatal("password reset accepted missing audit failure logger")
+	}
+}
+
+func TestResetRecoveryAndCompletionRejectInvalidInputsWithoutRepositoryCalls(t *testing.T) {
+	repo := &passwordResetRepositoryFake{}
+	s, _ := NewPasswordResetService(repo, passwordHasherFake{}, &passwordResetSenderFake{}, "", passwordAuditLogger())
+	now := time.Now().UTC()
+	if _, err := s.Status(context.Background(), "reset", "invalid", now); !errors.Is(err, domain.ErrPasswordResetTokenInvalid) || repo.statusCalled {
+		t.Fatal("invalid recovery token reached repository")
+	}
+	if err := s.Complete(context.Background(), "invalid", "Password123", "Password123", now); !errors.Is(err, domain.ErrPasswordResetTokenInvalid) || repo.completed {
+		t.Fatal("invalid completion token reached repository")
+	}
+	token, err := security.NewOpaqueToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Complete(context.Background(), token, "short", "short", now); !errors.Is(err, ErrPasswordPolicy) || repo.completed {
+		t.Fatal("invalid replacement password reached repository")
+	}
+}
+
+func TestPostCommitAuditFailureDoesNotMisreportPasswordResult(t *testing.T) {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&output, nil)).With("log_type", "operational")
+	repo := &passwordChangeRepositoryFake{recordErr: errors.New("private-audit-credential")}
+	s, err := NewPasswordChangeService(repo, passwordHasherFake{}, passwordChangeSenderFake{err: errors.New("private-provider-detail")}, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := domain.WithRequestID(context.Background(), "721b5492-98d1-4d85-bd96-8c7e813c9082")
+	err = s.Change(ctx, "private-access-token", "Current123", "Changed456", "Changed456", time.Now())
+	if err != nil || !repo.changed || !repo.emailFail {
+		t.Fatal("committed password change became retryable failure")
+	}
+	log := output.String()
+	if strings.Count(log, "authentication audit persistence failed") != 1 || !strings.Contains(log, `"level":"ERROR"`) || !strings.Contains(log, "721b5492-98d1-4d85-bd96-8c7e813c9082") || strings.Contains(log, "private-") || strings.Contains(log, "Changed456") || strings.Contains(log, "Current123") {
+		t.Fatal("post-commit audit failure was lost, duplicated, or exposed secrets")
+	}
+}
+
+func TestResetDeliveryAuditFailurePreservesAntiEnumeration(t *testing.T) {
+	for _, registered := range []bool{false, true} {
+		var output bytes.Buffer
+		repo := &passwordResetRepositoryFake{recordErr: errors.New("private-audit-detail")}
+		if registered {
+			repo.delivery = &domain.PasswordResetDelivery{Email: "synthetic@example.test"}
+		}
+		logger := slog.New(slog.NewJSONHandler(&output, nil)).With("log_type", "operational")
+		s, err := NewPasswordResetService(repo, passwordHasherFake{}, &passwordResetSenderFake{}, "https://app.example.invalid/reset", logger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = s.Request(context.Background(), "synthetic@example.test", time.Now())
+		if err != nil {
+			t.Fatal("generic reset result changed when delivery audit failed")
+		}
+		if registered {
+			if repo.recorded == nil || !*repo.recorded || strings.Count(output.String(), "audit_write_failed") != 1 || strings.Contains(output.String(), "synthetic@example.test") || strings.Contains(output.String(), "private-") {
+				t.Fatal("delivery audit failure missing or sensitive")
+			}
+		} else if repo.recorded != nil || output.Len() != 0 {
+			t.Fatal("unknown account invented a delivery audit")
+		}
 	}
 }

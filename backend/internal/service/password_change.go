@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,13 +30,14 @@ type PasswordChangeService struct {
 	repository passwordChangeRepository
 	hasher     passwordHasher
 	sender     passwordChangeEmailSender
+	logger     *slog.Logger
 }
 
-func NewPasswordChangeService(repository passwordChangeRepository, hasher passwordHasher, sender passwordChangeEmailSender) (*PasswordChangeService, error) {
-	if repository == nil || hasher == nil || sender == nil {
+func NewPasswordChangeService(repository passwordChangeRepository, hasher passwordHasher, sender passwordChangeEmailSender, logger *slog.Logger) (*PasswordChangeService, error) {
+	if repository == nil || hasher == nil || sender == nil || logger == nil {
 		return nil, errors.New("password change dependencies are required")
 	}
-	return &PasswordChangeService{repository: repository, hasher: hasher, sender: sender}, nil
+	return &PasswordChangeService{repository: repository, hasher: hasher, sender: sender, logger: logger}, nil
 }
 
 func (s *PasswordChangeService) Change(ctx context.Context, accessToken, currentPassword, newPassword, confirmation string, now time.Time) error {
@@ -56,7 +58,10 @@ func (s *PasswordChangeService) Change(ctx context.Context, accessToken, current
 	}
 	if err = s.sender.SendPasswordChanged(ctx, email, "password-change-"+uuid.NewString()); err != nil {
 		// The password transaction has committed; delivery failure cannot make it safe to retry.
-		_ = s.repository.RecordPasswordChangeEmailFailure(ctx, digest)
+		if auditErr := s.repository.RecordPasswordChangeEmailFailure(ctx, digest); auditErr != nil {
+			s.logger.ErrorContext(ctx, "authentication audit persistence failed", "request_id", domain.RequestID(ctx),
+				"event_type", "PasswordChangeEmailFailed", "error", "audit_write_failed")
+		}
 	}
 	return nil
 }

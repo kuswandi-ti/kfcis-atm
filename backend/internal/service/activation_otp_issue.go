@@ -45,7 +45,30 @@ func (s *ActivationOTPIssuer) Issue(ctx context.Context, activationID, credentia
 	}
 	activationID = strings.ToLower(activationID)
 	startedAt := s.now().UTC()
-	return s.repository.IssueOTP(ctx, activationID, security.HashOpaqueToken(credential), startedAt, func(state domain.ActivationIssueState) (domain.ActivationIssue, error) {
+	return s.repository.IssueOTP(ctx, activationID, security.HashOpaqueToken(credential), startedAt, func(state domain.ActivationIssueState) (_ domain.ActivationIssue, resultErr error) {
+		defer func() {
+			if resultErr == nil {
+				return
+			}
+			var classified *domain.AuthenticationAuditFailure
+			if errors.As(resultErr, &classified) {
+				return
+			}
+			category := "Technical"
+			switch {
+			case errors.Is(resultErr, ErrOTPResendLimited):
+				category = "RateLimit"
+			case errors.Is(resultErr, ErrActivationIssueRejected):
+				category = "Validation"
+			case errors.Is(resultErr, domain.ErrActivationEmailMismatch):
+				category = "EmailMismatch"
+			case errors.Is(resultErr, domain.ErrActivationEmailDuplicate):
+				category = "DuplicateEmail"
+			case errors.Is(resultErr, domain.ErrActivationPasswordInvalid):
+				category = "Credentials"
+			}
+			resultErr = &domain.AuthenticationAuditFailure{Cause: resultErr, Category: category}
+		}()
 		count := state.ResendCount
 		if resend {
 			if state.DuplicateEmail {
@@ -96,7 +119,7 @@ func (s *ActivationOTPIssuer) Issue(ctx context.Context, activationID, credentia
 			return domain.ActivationIssue{}, err
 		}
 		if err = s.sender.SendActivationOTP(ctx, state.Email, otp, id); err != nil {
-			return domain.ActivationIssue{}, err
+			return domain.ActivationIssue{}, &domain.AuthenticationAuditFailure{Cause: err, Category: "EmailDelivery"}
 		}
 		sentAt := s.now().UTC()
 		if sentAt.Before(startedAt) {

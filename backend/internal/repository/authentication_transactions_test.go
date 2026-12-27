@@ -52,6 +52,15 @@ func TestAuthenticationTransactionFailuresRemainErrors(t *testing.T) {
 			_, err := r.ValidateAccess(ctx, [32]byte{}, now)
 			return err
 		}},
+		{"password reset", [][]driver.Value{{"reset", "synthetic", "Issued", nil, now.Add(time.Minute), int64(1), now}}, 5, func(db *sql.DB) error {
+			r, _ := NewPasswordManagementRepository(db)
+			return r.CompletePasswordReset(ctx, [32]byte{}, []byte("new"), now, func([]byte) (string, uint16, error) { return "new-hash", 1, nil })
+		}},
+		{"password change", [][]driver.Value{{"synthetic", "session", nil, now.Add(time.Minute), now.Add(time.Hour), "s@example.test", "old-hash", int64(1), int64(1)}}, 4, func(db *sql.DB) error {
+			r, _ := NewPasswordManagementRepository(db)
+			_, err := r.ChangePassword(ctx, [32]byte{}, []byte("old"), []byte("new"), now, func(secret []byte, _ string, _ uint16) (bool, error) { return string(secret) == "old", nil }, func([]byte) (string, uint16, error) { return "new-hash", 1, nil })
+			return err
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for stage := -2; stage <= tc.writes; stage++ {
