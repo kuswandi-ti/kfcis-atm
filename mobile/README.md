@@ -1,8 +1,10 @@
-# KFCIS — Fondasi aplikasi Flutter Android
+# KFCIS — Aplikasi Flutter Android
 
 Task T-04.12 menyediakan konfigurasi, bootstrap, Riverpod dependency injection
-dan satu route teknis. Tidak ada request API, token storage, auth/session, fitur
-anggota, transaksi finansial, splash/onboarding atau design system produk.
+dan satu route teknis. T-04.13 menambahkan Flutter Design System pada scope
+presentasi yang disetujui; penerimaan hasilnya terpisah dari penerimaan T-04.12.
+Tidak ada request API, token storage, auth/session, fitur anggota, transaksi
+finansial atau splash/onboarding.
 Keputusan: [readiness/scope](../docs/decisions/2026-12-27-t-04-12-readiness-and-scope.md).
 Bukti aktual: [verification evidence](../testing/T-04.12-verification-evidence.md).
 
@@ -44,17 +46,105 @@ Konfigurasi flavor Production bukan deployment atau acceptance Production.
 - `lib/main.dart`: entrypoint.
 - `lib/app/`: bootstrap, provider konfigurasi, router, root dan tampilan teknis.
 - `lib/core/config/`: konfigurasi publik bertipe dan validasi flavor.
+- `lib/core/theme/`: token warna, typography, dimensions, gradient dan ThemeData.
+- `lib/shared/widgets/`: komponen presentasi reusable T-04.13.
 - `test/`: unit/widget test sesuai source terkait.
 - `integration_test/`: startup Android tanpa HTTP client.
-- `assets/{images,icons,fonts}/`: disediakan, belum berisi asset produk final.
+- `assets/fonts/`: empat Poppins resmi 400/500/600/700 dan SIL OFL 1.1.
+- `assets/{images,icons}/`: placeholder; asset logo/ilustrasi final belum tersedia.
 
 Fitur berikut mengikuti `features/<feature>/{presentation,application,domain,data}`.
 DTO terpisah dari entity, mapping di Data, repository contract di Domain.
 `shared/` hanya untuk komponen yang benar-benar digunakan ulang. Tidak membuat
-feature/layer kosong. Theme bawaan tampilan teknis bukan penerapan Poppins/design
-tokens; asset dan design system mengikuti T-04.13.
+feature/layer kosong. Root aplikasi memakai tema KFCIS Light/Dark dan Poppins,
+mengikuti brightness sistem. Route teknis tetap bukan screen produk/gallery.
+
+## Design system T-04.13
+
+Keputusan scope: [T-04.13](../docs/decisions/2026-12-27-t-04-13-readiness-and-scope.md).
+Evidence hasil dan keterbatasan: [verifikasi](../testing/T-04.13-verification-evidence.md).
+Sumber token adalah enam spesifikasi T-02.27 v1.1, dengan keputusan gradient
+T-04.13 yang dicatat pada scope; behavior tetap T-02.28 v1.5. Palette, typography
+dan dimensions tidak diekstrak sebagai metadata pasti dari PNG.
+
+`AppTheme.light`/`dark` menyediakan `ColorScheme`, `TextTheme`, `AppColors`
+ThemeExtension dan component themes dari **material_ui 1.14.0**. Import komponen
+Material melalui `package:material_ui/material_ui.dart`, bukan library Material
+legacy SDK. `AppColors.of(context)` memberi semantic token mode aktif; warna
+tidak ditulis ulang di widget. Tidak memakai seed/dynamic system colors untuk
+mengganti palette. Tidak ada selector/persistence/provider tema baru.
+
+Sesuai persetujuan tindak lanjut 28 Desember 2026, secondary button Light
+memakai surface `#FDFDFD` dan text button Light memakai primaryDark `#A92E3A`.
+Palette dan treatment Dark tetap. Pasangan Light tersebut memenuhi 4.5:1
+(sekitar 4.91:1 dan 5.99:1 pada background uji); regression tests memeriksa warna
+efektif serta state yang relevan.
+
+Poppins dibundel offline; upstream dipin pada google/fonts commit
+`fed5da597e27464f90d03bc888ebfd428998aa36`. Nama file/weight/ukuran/SHA-256 ada
+di evidence. [SIL OFL](assets/fonts/OFL.txt) disertakan sebagai asset dan
+diregistrasikan pada LicenseRegistry ketika bootstrap; tidak membuat route baru.
+Asset ini tidak menyelesaikan seluruh task FL-01-05.
+
+| Komponen / file pada lib/shared/widgets | Struktur, variasi dan referensi penggunaan |
+|---|---|
+| AppButton / app_button.dart | Label, gradient Primary atau Secondary/Text; normal/disabled/loading. Radius 12, minimum 48, body 14/600; contoh SCR-001/005. Caller mengatur onPressed/loading. |
+| AppTextField, AppPasswordField / app_text_field.dart | Label di atas outlined field, pesan error dan suffix; normal/focus/error/disabled; password show/hide mempertahankan nilai dan menonaktifkan suggestions/autocorrect. Contoh SCR-001/004/005. Radius 12, minimum 52; caller mengatur validator/submit. |
+| AppOtpInput / app_otp_input.dart | Kotak dengan ukuran/jarak konsisten; caller supplies cells/focusedIndex/error/enabled. Contoh SCR-003. Tidak menetapkan format/digit atau editing/autosubmit policy. |
+| AppCard, AppSummaryCard, AppInformationCard, AppListCard, AppDetailCard / app_card.dart | Surface dengan shadow ringan; radius 16, padding 16/12. Summary label/value; Information/Detail groups; List dengan divider. Contoh SCR-017/011/012/013/014. |
+| AppHeader / app_layout.dart | Leading branding slot, judul dan trailing slot; surface/radius/spacing standar. SCR-017/011/012/007. |
+| AppSectionHeader / app_layout.dart | Heading 2 dengan/tanpa action; wrap alami bila ruang kurang. Section SCR-017/011. |
+| AppContentContainer / app_layout.dart | SafeArea dan inset 16; parent mengatur scroll. Screen standar sesuai T-02.27.03. |
+| AppBottomNavigationBar / app_navigation.dart | Item icon/label supplied, selectedIndex dan callback; tab aktif tidak memanggil callback ulang. Destinations aktual/routing tetap T-04.14; acuan SCR-017/011/012/007. Caption 11/500 dan semantic palette. |
+| AppBackNavigation / app_navigation.dart | Affordance Back dengan label dan callback supplied; tidak memilih route atau membuat konfirmasi. Screen sekunder sesuai T-02.26/T-02.28. |
+| AppInformationRow / app_information.dart | Leading opsional dan label/value; normal/compact, spacing 8/4. Contoh SCR-013/007. |
+| AppLabelValue / app_information.dart | Metadata label dan body value dibungkus tanpa ellipsis. Contoh SCR-013/007. |
+| AppAmountDisplay / app_information.dart | Teks nominal siap tampil; normal body-large 600 atau prominent display 700. Contoh SCR-017/011/012; tanpa format/agregasi/financial arithmetic. |
+| AppTransactionListItem / app_list_item.dart | Judul, tanggal, amountText dan leading supplied. Contoh SCR-017/014; tidak mengklasifikasi jenis transaksi. |
+| AppListItem / app_list_item.dart | Judul, subtitle/leading/trailing/callback opsional; trailing wrap bila ruang kurang. Lintas daftar screen yang memang menggunakan pola ini. |
+| AppSavingsSummaryItem / app_summary_item.dart | Label satu jenis simpanan dan nominal supplied; contoh SCR-017/011. SimSuk2 tidak digabung dengan SimSuk. |
+| AppLoanSummaryItem / app_summary_item.dart | Label, nominal, deskripsi dan leading supplied. Contoh SCR-017/012; tanpa aturan status/sisa pokok. |
+| AppEmptyState / app_feedback.dart | Slot ilustrasi, judul dan pesan supplied; contoh SCR-015/daftar kosong. Caller memastikan request sukses tanpa data. |
+| AppErrorState / app_feedback.dart | Slot ilustrasi, judul/pesan; retry hanya bila callback dan label supplied; retrying mencegah aksi berulang. Contoh komponen gagal/SCR-019. Tidak menentukan klasifikasi error/session. |
+| AppLoadingIndicator / app_feedback.dart | Progress indicator dan label supplied; caller mengatur lifecycle/cakupan. Contoh loading komponen lintas screen. |
+| AppUserAvatar / app_identity.dart | Child image/initials dan semantics label supplied, bentuk circle, ukuran 32/40/56/72. Contoh SCR-007/header. |
+| AppProfileInformation / app_identity.dart | Avatar opsional, heading nama dan detail widgets supplied; contoh SCR-007. Tidak melakukan profile lookup. |
+
+Komponen memakai typography/spacing/palette tema aktif. Nilai input valid tidak
+dihapus oleh widget lain; validator/copy/kapan error diperbarui adalah tanggung
+jawab pemakai. Token/komponen tidak menetapkan aturan NIK/email/password/OTP,
+max length, kebijakan backend, navigasi, session atau fitur finansial.
+
+Font scaling OS tidak dibatasi. Minimum control height dapat bertambah agar teks
+tidak terpotong. Slot logo/ilustrasi/avatar bukan asset final yang diimprovisasi.
+UI-COMP-001 tetap Proposed secara visual. Tidak ada form auth, gallery produk
+atau implementasi splash/onboarding. Fallback root tetap aman tanpa inherited
+theme; tampilan fallback teknis bukan komponen produk yang menyamar sebagai error
+API/member.
 
 ## Setup dan verifikasi
+
+Status pemeriksaan T-04.13 pada 28 Desember 2026: format/analyzer lulus;
+**73 unit/widget tests lulus, tanpa skip**, coverage 567/569 (99.65%). Tiga
+kegagalan kontras sebelumnya sudah ditutup setelah treatment Light disetujui.
+Build Development/debug dan satu startup integration Android lulus. Capture
+inspector Flutter memperlihatkan halaman fondasi dengan benar, tetapi capture
+ADB dan pengamatan langsung Owner memperlihatkan aplikasi hitam. Launcher
+Android tampil normal; ini belum membuktikan akar penyebab. Setelah Owner
+mengizinkan satu restart, AVD yang sama diluncurkan sekali dengan argumen asli,
+tetapi qemu crash sebelum boot pada modul `igxelpicd64.dll` (`c0000005`). Hash
+konfigurasi tetap sama, tanpa wipe data. Riwayat crash tersebut ada pada evidence
+§11. Owner kemudian membuka emulator kembali; normal run berikutnya berhasil.
+Screenshot ADB menampilkan teks fondasi pada latar biru muda, dan Owner
+mengonfirmasi tampilan yang sama secara langsung. Blocker visual tertutup untuk
+pemeriksaan ini; **21 AC Pass secara teknis**. Owner kemudian mereview dan menerima
+**T-04.13 beserta tujuh subtask Completed/100%** pada 28 Desember 2026 (§13).
+Roadmap **REV37**, Handover **v79.0**, Manifest **v61.0** dan Register **v5.5**
+telah disinkronkan bersama README_FIRST/inventory lokal. Catatan hash ada pada
+[baseline sync](../docs/project/2026-12-28-t-04-13-reference-baseline-sync.md).
+Hasil tes tetap untuk source/APK yang sama; tidak diulang tanpa perubahan.
+Root cause gangguan sebelumnya belum dipastikan; keberhasilan bukan benchmark
+semua perangkat. Belum ada commit/push/PR/merge; T-04.14 tetap Not Started.
 
 Jalankan dari `mobile/` dengan toolchain di atas. Periksa JDK/SDK efektif melalui
 `flutter doctor -v`; gunakan ID Android aktual dari `flutter devices`.
