@@ -44,7 +44,7 @@ func DevelopmentAuthenticationHandlerWithAudit(a *App, requestTimeout time.Durat
 	if err != nil {
 		return nil, err
 	}
-	mail, err := config.LoadResendEmailConfig()
+	mail, err := config.LoadEmailConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func DevelopmentAuthenticationHandlerWithAudit(a *App, requestTimeout time.Durat
 	if err != nil {
 		return nil, err
 	}
-	sender, err := service.NewResendEmailSender(mail)
+	sender, err := service.NewEmailSender(mail)
 	if err != nil {
 		return nil, err
 	}

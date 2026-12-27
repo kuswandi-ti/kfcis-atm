@@ -124,6 +124,7 @@ func (s *ResendEmailSender) SendActivationOTP(ctx context.Context, recipient, ot
 }
 
 var _ ActivationOTPEmailSender = (*ResendEmailSender)(nil)
+var _ EmailSender = (*ResendEmailSender)(nil)
 
 // SendPasswordReset sends a one-time reset link without recording it in logs or API responses.
 func (s *ResendEmailSender) SendPasswordReset(ctx context.Context, recipient, link, idempotencyKey string) error {

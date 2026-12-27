@@ -202,7 +202,13 @@ persetujuan dan pemeriksaan terpisah.
 Konfigurasi OTP memakai `AUTH_OTP_HMAC_ACTIVE_VERSION` dan
 `AUTH_OTP_HMAC_KEYS_JSON`; nilai kunci disediakan melalui environment yang
 terlindungi dan harus berbeda dari seluruh password pepper. Contoh nama
-variabel Resend dan password pepper juga tersedia di `.env.example`.
+variabel email Resend/Brevo dan password pepper juga tersedia di `.env.example`.
+Pilih satu provider dengan `EMAIL_PROVIDER=resend` atau `EMAIL_PROVIDER=brevo`;
+jika tidak diisi, backend memakai Resend agar konfigurasi yang sudah ada tetap
+berjalan. Hanya key, sender email, sender name opsional, dan timeout provider
+terpilih yang divalidasi. Brevo memakai Transactional Email API; daftarkan dan
+verifikasi sender di Brevo sebelum digunakan. Simpan API key hanya sebagai
+secret environment backend.
 
 Project Owner menyetujui batas global sementara Development untuk satu
 instance berupa token bucket lima request per detik dengan burst 20. Router
@@ -220,7 +226,8 @@ izin audit yang ditegakkan.
 ### Menjalankan dan mencoba endpoint
 
 Pastikan `.env` Development berisi konfigurasi database, password pepper,
-OTP HMAC, Resend, dan keempat timeout HTTP yang dicantumkan di `.env.example`.
+OTP HMAC, provider email yang dipilih, dan keempat timeout HTTP yang
+dicantumkan di `.env.example`.
 `AUTH_ACTIVATION_TEMPORARY_PASSWORD` adalah password sementara bersama untuk
 anggota yang akunnya sudah disiapkan Pengurus dan belum teraktivasi. Simpan
 sebagai secret environment dan pisahkan nilainya antar-environment. Password
@@ -245,7 +252,8 @@ Untuk akun sintetis yang telah disiapkan, urutan Postman adalah:
    `data.activationId` dan `data.activationCredential` sebagai variabel lokal.
 2. `POST /activations/{activationId}/email` dengan header
    `Authorization: Activation <activationCredential>` dan JSON `email` serta
-   `temporaryPassword`. OTP dikirim melalui Resend.
+   `temporaryPassword`. OTP dikirim melalui provider email yang dipilih di
+   `EMAIL_PROVIDER`.
 3. `POST /activations/{activationId}/otp/verify` dengan header activation
    yang sama dan JSON `otp`. OTP serta activation credential berlaku lima menit.
 4. `POST /activations/{activationId}/complete` dengan header activation dan
