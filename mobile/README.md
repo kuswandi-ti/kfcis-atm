@@ -144,7 +144,9 @@ telah disinkronkan bersama README_FIRST/inventory lokal. Catatan hash ada pada
 [baseline sync](../docs/project/2026-12-28-t-04-13-reference-baseline-sync.md).
 Hasil tes tetap untuk source/APK yang sama; tidak diulang tanpa perubahan.
 Root cause gangguan sebelumnya belum dipastikan; keberhasilan bukan benchmark
-semua perangkat. Belum ada commit/push/PR/merge; T-04.14 tetap Not Started.
+semua perangkat. Source T-04.13 telah dipush pada commit `148c333`
+ke `feature/t-04-13-design-system`; PR/merge belum dilakukan. Detail source hash
+serta finalisasi catatan ada pada baseline sync/evidence §15. T-04.14 tetap Not Started.
 
 Jalankan dari `mobile/` dengan toolchain di atas. Periksa JDK/SDK efektif melalui
 `flutter doctor -v`; gunakan ID Android aktual dari `flutter devices`.

@@ -27,12 +27,12 @@ riwayat dipertahankan. Hash inventory dicatat di sini, bukan di dalam dirinya.
 
 | Path relatif reference | Byte | SHA-256 |
 |---|---:|---|
-| 00_READ_FIRST/PACKAGE_FILE_INVENTORY_SHA256.md | 9427 | a27344292055e3447387b88f44e1df7ce5d41b6966222ffdf0530392f7c05eac |
-| 00_READ_FIRST/README_FIRST.md | 19465 | c59b526f1bab98531dd89efa683135bb9cffe6131b502be94cde013fcab6ffe8 |
-| 02_Project_Baselines/KFCIS_Documentation_Baseline_Manifest_v61.0_T-04.13_COMPLETED.md | 375721 | 2276866388012c823a3c6eb8b99608b32f2af311c1a98a451a6f57c0a23e9811 |
-| 02_Project_Baselines/KFCIS_Documentation_Update_Approved_Change_Register_v5.5_T-04.13_COMPLETED.md | 66259 | 32e48a7ee98411a52ba826e8207841cfad104bee51e09a2bb7933d6968cbdbf9 |
+| 00_READ_FIRST/PACKAGE_FILE_INVENTORY_SHA256.md | 11742 | 7f5842e19467cbdc97755bcfbddf26eb94a8ec45ee6b888c5ddacec8b61eafda |
+| 00_READ_FIRST/README_FIRST.md | 20354 | 85fb6368e802b859c13f0222373dd510b8712d935289328b17301490d7266b14 |
+| 02_Project_Baselines/KFCIS_Documentation_Baseline_Manifest_v61.0_T-04.13_COMPLETED.md | 376610 | bfd8867e95d8ef9bb6af64fbb37f5b598b25cf7c373f3c7288b8947a5788c64d |
+| 02_Project_Baselines/KFCIS_Documentation_Update_Approved_Change_Register_v5.5_T-04.13_COMPLETED.md | 67148 | 360a2e82c55a29148decaffbb4e3c1940e95a396b08f00495d12e4343bafc63c |
 | 02_Project_Baselines/Master_Project_Development_Roadmap_KFCIS_REV37_T-04.13_COMPLETED.xlsx | 119169 | e9982edb660e97b6559a4a303975d669af22fd42434a871474176d084f18fb13 |
-| 02_Project_Baselines/Project_Handover_Summary_KFCIS_v79.0_T-04.13_COMPLETED.md | 980129 | 3575c62b1eba054682a4c1c0f4e81a005e4f4901052cd317c37d46f76e2a436a |
+| 02_Project_Baselines/Project_Handover_Summary_KFCIS_v79.0_T-04.13_COMPLETED.md | 981018 | 4eb32cdb030a36a00252f9b604f0aff323b38de16018e97301c672184d31c40a |
 
 File mentah tetap berada di reference eksternal. Tabel di repository ini
 bukan salinan workbook/baseline, unggahan GitHub atau sinkronisasi Project Sources/cloud.
@@ -122,14 +122,43 @@ dengan membuka file kanonis, bukan hanya memeriksa nama/kandidat.
 penutupan. Tidak menjalankan ulang Flutter/pub get/build/run atau mengganti
 environment untuk sinkronisasi dokumen ini. Tidak ada klaim render workbook.
 
-Branch lokal `feature/t-04-13-design-system`, HEAD/base
+Branch lokal `feature/t-04-13-design-system`, base develop
 `7b911b3cda76e282dd6a57090a77cdf921f4c79b` (merge PR #17 T-04.12).
-Source T-04.13 masih working tree: **tidak staged/commit/push/PR/merge**.
-Tidak ada pemeriksaan remote baru atau source commit T-04.13 yang dikarang.
+Source T-04.13 **148c333192db1c8cf79db932f4f4447eeb9b08dd** berhasil di-commit dan dipush.
+Pemeriksaan sesudah push membuktikan remote branch sama dengan source HEAD dan
+remote develop tetap base tersebut. Daftar PR untuk head ini kosong saat probe;
+pekerjaan ini tidak membuat PR atau merge. Finalisasi catatan/hash diserahkan
+sebagai commit dokumentasi penutup; tip akhirnya diperiksa setelah push.
 Kickoff Owner `docs/project/2026-12-27-t-04-12-kickoff-prompt.md` tetap untracked
-dan utuh, SHA-256 `b9bb742aa215df0b2762e29298f1a0f06c0cdd3c5f8cc92a23d41b576587b0ed`.
+utuh dan dikecualikan, SHA-256 `b9bb742aa215df0b2762e29298f1a0f06c0cdd3c5f8cc92a23d41b576587b0ed`.
 
 **T-04.14 Navigation & State Management** tetap Not Started/0%, dependency
 T-04.13, priority Medium, Required Output `Navigation & State Management Module`,
 enam subtask Not Started. Penutupan ini bukan izin implementasi task berikut;
 lanjutkan dari pemeriksaan read-only dan persetujuan scope task tersebut.
+
+## Finalisasi bukti push dan hash reference
+
+Owner selanjutnya mengotorisasi push GitHub dan description PR. Source commit
+148c333192db1c8cf79db932f4f4447eeb9b08dd memuat 34 file (4107 insertions, 6 deletions), termasuk
+source/font/test/keputusan/evidence, catatan sync dan description PR siap salin.
+Pemeriksaan sebelum commit: format 30 files/0 changed, analyzer bersih, seluruh
+73 unit/widget tests lulus tanpa skip, coverage tetap 567/569 (99.65%).
+Build/integration/visual tidak diulang karena source/native/SDK/APK tidak berubah.
+Staged source/dokumentasi bersih; warning whitespace lisensi OFL resmi line 21
+dipertahankan byte-identik dan hash diverifikasi terpisah. Blank EOF dua dokumen
+sempat terdeteksi lalu diperbaiki sebelum commit.
+
+Handover/Manifest/Register/README_FIRST memperbarui catatan source push; inventory
+menambahkan blok hash aktif terbaru tanpa menghapus snapshot pra-push. Tabel di
+atas memuat hash final yang dibaca ulang, bukan hash sebelum finalisasi.
+Workbook REV37 tidak berubah. Pada satu probe empat baseline T-04.12 tidak
+tersedia; pada probe ulang file kembali tersedia dengan hash yang sama. Penyebab
+perubahan ketersediaan tidak dipastikan dan pekerjaan ini tidak menghapus,
+memindahkan atau membuat ulang file tersebut. Kontrol/specifications lain tetap.
+
+Description: `docs/decisions/2026-12-28-t-04-13-pull-request-description.md`.
+Commit dokumentasi penutup hanya memuat bukti Git/hash, tanpa perubahan source/
+test/config/dependency. Hash commit dokumentasi tidak dicantumkan di dalam dirinya
+sendiri; tip lokal/remote diverifikasi dan dilaporkan sesudah push. Baseline mentah
+tetap di reference lokal; hanya source/test/rekaman versi/hash masuk GitHub.
