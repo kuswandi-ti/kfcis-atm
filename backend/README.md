@@ -23,6 +23,12 @@ layanan melalui process environment dan kredensial melalui mekanisme secret
 yang disetujui. File `.env` bersifat opsional saat seluruh konfigurasi wajib
 sudah disediakan oleh proses.
 
+Reset password memakai URL dasar email terpisah melalui
+`AUTH_PASSWORD_RESET_LINK_BASE_URL`. Development lokal memakai URL loopback di
+`.env.example`; aplikasi/API saat ini belum menyediakan halaman UI reset, jadi
+untuk pemeriksaan manual token dan request ID diambil dari URL fragment email.
+Production harus memakai HTTPS dan URL aplikasi yang memang tersedia.
+
 ### SQL Server TLS
 
 Sesuai keputusan Project Owner tanggal 25 Desember 2026, set

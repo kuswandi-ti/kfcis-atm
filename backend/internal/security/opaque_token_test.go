@@ -27,3 +27,16 @@ func TestHashOpaqueTokenIsDeterministic(t *testing.T) {
 		t.Fatal("HashOpaqueToken() did not produce expected stable distinct digests")
 	}
 }
+
+func TestValidOpaqueToken(t *testing.T) {
+	token, err := NewOpaqueToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ValidOpaqueToken(token) {
+		t.Fatal("ValidOpaqueToken() rejected a generated token")
+	}
+	if ValidOpaqueToken("not-a-reset-token") {
+		t.Fatal("ValidOpaqueToken() accepted an invalid token")
+	}
+}

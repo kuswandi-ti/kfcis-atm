@@ -247,8 +247,9 @@ paths:
       - Password Reset
       summary: Request Password Reset
       operationId: requestPasswordReset
-      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
-        Investigation.
+      description: Permintaan reset mengembalikan respons generik. Untuk email terdaftar, reset token hanya dikirim
+        melalui email pada URL fragment, tidak pada path/query API. Salin token dari fragment dan kirim melalui
+        PasswordResetAuth serta field token pada request berikutnya. Link base Development dikonfigurasi terpisah.
       responses:
         '200':
           $ref: '#/components/responses/Success'
@@ -267,11 +268,20 @@ paths:
       - Password Reset
       summary: Validate Password Reset Token
       operationId: validatePasswordResetToken
-      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
-        Investigation.
+      description: Token wajib sama pada Authorization PasswordReset dan field token body. Token invalid, kedaluwarsa,
+        telah digunakan, atau digantikan ditolak. Response data memuat valid=true.
       responses:
         '200':
-          $ref: '#/components/responses/Success'
+          description: Reset token valid.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/SuccessEnvelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/PasswordResetTokenValidData'
         default:
           $ref: '#/components/responses/StandardError'
       security:
@@ -288,8 +298,8 @@ paths:
       - Password Reset
       summary: Complete Password Reset
       operationId: completePasswordReset
-      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
-        Investigation.
+      description: Token wajib sama pada Authorization PasswordReset dan field token body. Password baru mengikuti
+        kebijakan reset dan konfirmasi harus sama persis.
       responses:
         '200':
           $ref: '#/components/responses/Success'
@@ -309,11 +319,12 @@ paths:
       - Password Reset
       summary: Get Password Reset Status
       operationId: getPasswordResetStatus
-      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
-        Investigation.
+      description: Status reset dapat diperiksa memakai token pada Authorization PasswordReset, termasuk untuk
+        memastikan hasil setelah respons penyelesaian tidak diterima. Status adalah pending, completed, expired,
+        atau superseded.
       responses:
         '200':
-          $ref: '#/components/responses/Success'
+          $ref: '#/components/responses/PasswordResetStatus'
         default:
           $ref: '#/components/responses/StandardError'
       security:
@@ -346,8 +357,8 @@ paths:
       - Account Management
       summary: Change Password
       operationId: changePassword
-      description: Kontrak mengikuti baseline T-02.23 dan T-02.24. Detail yang belum dikonfirmasi tetap Pending
-        Investigation.
+      description: Password saat ini divalidasi di backend. Setelah commit, sesi pemanggil dipertahankan dan sesi
+        perangkat lain dicabut. Email notifikasi dikirim best-effort; kegagalan kirim tidak membatalkan perubahan.
       responses:
         '200':
           $ref: '#/components/responses/Success'
@@ -772,6 +783,7 @@ components:
         token:
           type: string
           writeOnly: true
+          description: Opaque token dari URL fragment pada email reset; jangan kirim di URL/query API.
     CompletePasswordResetRequest:
       type: object
       additionalProperties: false
@@ -783,6 +795,7 @@ components:
         token:
           type: string
           writeOnly: true
+          description: Opaque token dari URL fragment pada email reset; jangan kirim di URL/query API.
         newPassword:
           type: string
           minLength: 8
@@ -892,6 +905,22 @@ components:
         accessTokenExpiresAt:
           type: string
           format: date-time
+    PasswordResetTokenValidData:
+      type: object
+      required: [valid]
+      additionalProperties: false
+      properties:
+        valid:
+          type: boolean
+          const: true
+    PasswordResetStatusData:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [pending, completed, expired, superseded]
     ActiveDevicesData:
       type: object
       additionalProperties: false
@@ -1022,6 +1051,17 @@ components:
               properties:
                 data:
                   $ref: '#/components/schemas/ActivationStatusData'
+    PasswordResetStatus:
+      description: Status dari reset request yang tokennya sesuai.
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/SuccessEnvelope'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/PasswordResetStatusData'
     TokenPairIssued:
       description: Access token dan refresh token opaque berhasil diterbitkan.
       content:

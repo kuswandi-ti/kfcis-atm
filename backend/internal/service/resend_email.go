@@ -124,3 +124,47 @@ func (s *ResendEmailSender) SendActivationOTP(ctx context.Context, recipient, ot
 }
 
 var _ ActivationOTPEmailSender = (*ResendEmailSender)(nil)
+
+// SendPasswordReset sends a one-time reset link without recording it in logs or API responses.
+func (s *ResendEmailSender) SendPasswordReset(ctx context.Context, recipient, link, idempotencyKey string) error {
+	return s.sendMessage(ctx, recipient, "Tautan reset kata sandi Mobile App KFCIS", "Gunakan tautan berikut untuk mengatur ulang kata sandi Anda. Tautan berlaku selama 30 menit dan hanya dapat digunakan satu kali.\n\n"+link, idempotencyKey)
+}
+
+// SendPasswordChanged notifies the registered email after a successful password change.
+func (s *ResendEmailSender) SendPasswordChanged(ctx context.Context, recipient, idempotencyKey string) error {
+	return s.sendMessage(ctx, recipient, "Kata sandi Mobile App KFCIS telah diubah", "Kata sandi akun Mobile App KFCIS Anda telah diubah. Jika Anda tidak melakukan perubahan ini, segera hubungi pengurus koperasi.", idempotencyKey)
+}
+
+func (s *ResendEmailSender) sendMessage(ctx context.Context, recipient, subject, text, idempotencyKey string) error {
+	if s == nil || ctx == nil {
+		return errors.New("email sender and request context are required")
+	}
+	address, err := mail.ParseAddress(recipient)
+	if err != nil || address.Address != recipient || strings.ContainsAny(recipient, "\r\n") {
+		return errors.New("email recipient is invalid")
+	}
+	if idempotencyKey == "" || len(idempotencyKey) > 256 || strings.ContainsAny(idempotencyKey, "\r\n") {
+		return errors.New("email idempotency key is invalid")
+	}
+	payload, err := json.Marshal(map[string]any{"from": s.from, "to": []string{recipient}, "subject": subject, "text": text})
+	if err != nil {
+		return errors.New("encode email request")
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return errors.New("create email request")
+	}
+	request.Header.Set("Authorization", "Bearer "+s.apiKey)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", idempotencyKey)
+	response, err := s.client.Do(request)
+	if err != nil {
+		return errors.New("email provider request failed")
+	}
+	defer func() { _ = response.Body.Close() }()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64*1024))
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("email provider request returned HTTP status %d", response.StatusCode)
+	}
+	return nil
+}
