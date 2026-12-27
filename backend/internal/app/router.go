@@ -90,6 +90,11 @@ var authenticationOperations = []Operation{
 	OperationLogoutDevice,
 	OperationLogoutOtherDevices,
 	OperationGetDeviceSessionStatus,
+	OperationChangePassword,
+	OperationRequestPasswordReset,
+	OperationValidatePasswordReset,
+	OperationCompletePasswordReset,
+	OperationGetPasswordResetStatus,
 }
 
 // NewRouter registers every v1 route and requires a handler from its owning
@@ -99,10 +104,8 @@ func NewRouter(handlers map[Operation]http.Handler) (*http.ServeMux, error) {
 	return newRouter(apiRoutes, handlers)
 }
 
-// NewAuthenticationRouter registers only the activation, authentication,
-// session, and device-session operations owned by the authentication module.
-// It is intended for staged deployment and Postman verification before all
-// other API feature handlers are available.
+// NewAuthenticationRouter registers the Development activation, session,
+// device-session, and password-management operations.
 func NewAuthenticationRouter(handlers map[Operation]http.Handler) (*http.ServeMux, error) {
 	return newRouter(routesForOperations(authenticationOperations), handlers)
 }

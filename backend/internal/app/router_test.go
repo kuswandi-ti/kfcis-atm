@@ -67,7 +67,7 @@ func TestNewRouterRejectsUnknownHandler(t *testing.T) {
 	}
 }
 
-func TestNewAuthenticationRouterRegistersOnlyAuthenticationRoutes(t *testing.T) {
+func TestNewAuthenticationRouterRegistersAvailableDevelopmentRoutes(t *testing.T) {
 	routes := routesForOperations(authenticationOperations)
 	handlers := make(map[Operation]http.Handler, len(routes))
 	for _, item := range routes {
@@ -86,6 +86,7 @@ func TestNewAuthenticationRouterRegistersOnlyAuthenticationRoutes(t *testing.T) 
 	for _, item := range routes {
 		path := strings.NewReplacer(
 			"{activationId}", "activation-test",
+			"{resetRequestId}", "reset-test",
 			"{deviceId}", "device-test",
 		).Replace(pathFromPattern(item.pattern))
 		request := httptest.NewRequest(methodFromPattern(item.pattern), path, nil)
@@ -99,11 +100,6 @@ func TestNewAuthenticationRouterRegistersOnlyAuthenticationRoutes(t *testing.T) 
 		}
 	}
 
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/password-resets", nil))
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("out-of-scope route status = %d, want %d", response.Code, http.StatusNotFound)
-	}
 }
 
 func TestNewAuthenticationRouterRequiresAuthenticationHandlers(t *testing.T) {

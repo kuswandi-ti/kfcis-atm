@@ -115,6 +115,26 @@ func DevelopmentAuthenticationHandler(a *App, requestTimeout time.Duration) (htt
 	if err != nil {
 		return nil, err
 	}
+	passwordsRepo, err := repository.NewPasswordManagementRepository(a.Database())
+	if err != nil {
+		return nil, err
+	}
+	linkBase, err := config.LoadPasswordResetLinkBaseURL()
+	if err != nil {
+		return nil, err
+	}
+	passwordChanger, err := service.NewPasswordChangeService(passwordsRepo, passwords, sender)
+	if err != nil {
+		return nil, err
+	}
+	passwordResetter, err := service.NewPasswordResetService(passwordsRepo, passwords, sender, linkBase)
+	if err != nil {
+		return nil, err
+	}
+	passwordHandlers := &handler.PasswordManagement{Changer: passwordChanger, Resetter: passwordResetter}
+	if err = passwordHandlers.ValidateDependencies(); err != nil {
+		return nil, err
+	}
 	h := &handler.Authentication{StartService: start, OTPIssuer: issuer, OTPVerifier: verify, StatusService: status, CompleteService: complete, LoginService: login, RefreshService: refresh, ValidateService: validate, LogoutService: logout, DevicesService: devices, DeviceReader: reader, Audit: audit}
 	if err = h.ValidateDependencies(); err != nil {
 		return nil, err
@@ -165,6 +185,31 @@ func DevelopmentAuthenticationHandler(a *App, requestTimeout time.Duration) (htt
 		}
 		operations[operation] = wrapped
 	}
+	changeHandler, err := wrap(passwordHandlers.Change, sessionLimit)
+	if err != nil {
+		return nil, err
+	}
+	requestResetHandler, err := wrap(passwordHandlers.RequestReset, handler.PasswordResetRequestLimit)
+	if err != nil {
+		return nil, err
+	}
+	validateResetHandler, err := wrap(passwordHandlers.ValidateResetToken, handler.PasswordResetTokenLimit)
+	if err != nil {
+		return nil, err
+	}
+	completeResetHandler, err := wrap(passwordHandlers.CompleteReset, handler.PasswordResetCompleteLimit)
+	if err != nil {
+		return nil, err
+	}
+	resetStatusHandler, err := wrap(passwordHandlers.ResetStatus, handler.PasswordResetTokenLimit)
+	if err != nil {
+		return nil, err
+	}
+	operations[OperationChangePassword] = changeHandler
+	operations[OperationRequestPasswordReset] = requestResetHandler
+	operations[OperationValidatePasswordReset] = validateResetHandler
+	operations[OperationCompletePasswordReset] = completeResetHandler
+	operations[OperationGetPasswordResetStatus] = resetStatusHandler
 	mux, err := NewAuthenticationRouter(operations)
 	if err != nil {
 		return nil, err

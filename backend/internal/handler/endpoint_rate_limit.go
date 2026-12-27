@@ -89,6 +89,74 @@ func SessionLimit(resolver rateSessionResolver, refresh bool) (endpointLimitSele
 	}, nil
 }
 
+// PasswordResetRequestLimit applies RL-06 using the direct peer and an email digest.
+func PasswordResetRequestLimit(r *http.Request) ([]service.SlidingWindowLimit, error) {
+	if r == nil || r.Body == nil {
+		return nil, ErrInvalidJSONRequest
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, 65537))
+	if err != nil || len(data) > 65536 {
+		return nil, ErrInvalidJSONRequest
+	}
+	r.Body = io.NopCloser(bytes.NewReader(data))
+	var body struct {
+		Email string `json:"email"`
+	}
+	if json.Unmarshal(data, &body) != nil || strings.TrimSpace(body.Email) == "" {
+		return nil, ErrInvalidJSONRequest
+	}
+	ip, err := directPeerKey(r)
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(body.Email))))
+	return []service.SlidingWindowLimit{
+		{Key: "password-reset-ip:" + ip, MaxRequests: 5, Window: 15 * time.Minute},
+		{Key: "password-reset-email:" + hex.EncodeToString(digest[:]), MaxRequests: 5, Window: 15 * time.Minute},
+	}, nil
+}
+
+// PasswordResetTokenLimit applies RL-07 to the direct peer and reset-token digest.
+func PasswordResetTokenLimit(r *http.Request) ([]service.SlidingWindowLimit, error) {
+	return passwordResetTokenLimit(r, "password-reset-validate")
+}
+
+// PasswordResetCompleteLimit applies RL-08 to the direct peer and reset-token digest.
+func PasswordResetCompleteLimit(r *http.Request) ([]service.SlidingWindowLimit, error) {
+	return passwordResetTokenLimit(r, "password-reset-complete")
+}
+
+func passwordResetTokenLimit(r *http.Request, prefix string) ([]service.SlidingWindowLimit, error) {
+	if r == nil {
+		return nil, errors.New("request unavailable")
+	}
+	ip, err := directPeerKey(r)
+	if err != nil {
+		return nil, err
+	}
+	token, ok := authToken(r, "PasswordReset")
+	if !ok {
+		token = "invalid"
+	}
+	digest := security.HashOpaqueToken(token)
+	return []service.SlidingWindowLimit{
+		{Key: prefix + "-ip:" + ip, MaxRequests: 5, Window: 15 * time.Minute},
+		{Key: prefix + "-token:" + hex.EncodeToString(digest[:]), MaxRequests: 5, Window: 15 * time.Minute},
+	}, nil
+}
+
+func directPeerKey(r *http.Request) (string, error) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return "", errors.New("peer address unavailable")
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return "", errors.New("peer address unavailable")
+	}
+	return ip.Unmap().String(), nil
+}
+
 type endpointLimitSelector func(*http.Request) ([]service.SlidingWindowLimit, error)
 
 // EndpointRateLimit applies a selected endpoint limit and audits rejection.

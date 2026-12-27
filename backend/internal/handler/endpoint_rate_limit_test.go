@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/kuswandi-ti/kfcis-atm/backend/internal/service"
@@ -19,6 +21,27 @@ func TestDevelopmentActivationLimitIgnoresForwardingHeaders(t *testing.T) {
 	r.RemoteAddr = "203.0.113.7:3000"
 	if _, err = DevelopmentStartActivationLimit(r); err == nil {
 		t.Fatal("non-loopback peer accepted")
+	}
+}
+
+func TestPasswordResetRateLimitsUsePseudonymousKeysAndRestoreBody(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/password-resets", strings.NewReader(`{"email":"Member@example.invalid"}`))
+	request.RemoteAddr = "127.0.0.1:4321"
+	limits, err := PasswordResetRequestLimit(request)
+	if err != nil || len(limits) != 2 {
+		t.Fatalf("PasswordResetRequestLimit() limits=%d err=%v", len(limits), err)
+	}
+	if limits[0].Key != "password-reset-ip:127.0.0.1" || limits[0].MaxRequests != 5 || limits[0].Window.String() != "15m0s" {
+		t.Fatalf("unexpected reset IP limit: %#v", limits[0])
+	}
+	if strings.Contains(limits[1].Key, "Member@example.invalid") || !strings.HasPrefix(limits[1].Key, "password-reset-email:") {
+		t.Fatalf("email identity was not pseudonymized: %q", limits[1].Key)
+	}
+	var body struct {
+		Email string `json:"email"`
+	}
+	if err = json.NewDecoder(request.Body).Decode(&body); err != nil || body.Email != "Member@example.invalid" {
+		t.Fatal("rate limit selector did not restore request body")
 	}
 }
 
