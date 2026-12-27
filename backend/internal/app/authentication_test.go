@@ -51,6 +51,12 @@ func TestDevelopmentAuthenticationComposition(t *testing.T) {
 		{"POST", "/api/v1/activations", `{}`, 422},
 		{"POST", "/api/v1/sessions", `{}`, 422},
 		{"GET", "/api/v1/sessions/current", "", 401},
+		{"DELETE", "/api/v1/sessions/current", "", 401},
+		{"GET", "/api/v1/account/devices", "", 401},
+		{"DELETE", "/api/v1/account/devices/623e4567-e89b-42d3-a456-426614174000/session", "", 401},
+		{"POST", "/api/v1/account/sessions/logout-others", "", 401},
+		{"GET", "/api/v1/account/devices/623e4567-e89b-42d3-a456-426614174000/session-status", "", 401},
+		{"POST", "/api/v1/account/password", "", 401},
 		{"GET", "/not-configured", "", 404},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
