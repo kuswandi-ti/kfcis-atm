@@ -18,12 +18,12 @@ Tabel dibaca kembali dari file aktual. Baseline mentah tetap berada di folder re
 | Path relatif reference | Bytes | SHA-256 |
 |---|---:|---|
 | 02_Project_Baselines/Master_Project_Development_Roadmap_KFCIS_REV36_T-04.12_COMPLETED.xlsx | 143427 | 5c3318d774bb11740637271420673371a21f7a0120adbafa2a4746ef0079f737 |
-| 02_Project_Baselines/Project_Handover_Summary_KFCIS_v78.0_T-04.12_COMPLETED.md | 970256 | f9f446729dafecc5055fa3e97eec7aaf47962f0cd58011c7dae2577b74c3db48 |
-| 02_Project_Baselines/KFCIS_Documentation_Baseline_Manifest_v60.0_T-04.12_COMPLETED.md | 366430 | 8079a052c02b6b8dd8630a148ecb1b1edf100e0d8bb2b4388b4edd1cd0f502e6 |
-| 02_Project_Baselines/KFCIS_Documentation_Update_Approved_Change_Register_v5.4_T-04.12_COMPLETED.md | 57002 | 8463f2e9f4f0aaa490f03058f37fe24f2a0be240814b88a9eea53fe23aecfeea |
+| 02_Project_Baselines/Project_Handover_Summary_KFCIS_v78.0_T-04.12_COMPLETED.md | 970571 | 1892f279d064b2461ce5d516e457c9e2765d9a3293057f119ae4bd605a96af15 |
+| 02_Project_Baselines/KFCIS_Documentation_Baseline_Manifest_v60.0_T-04.12_COMPLETED.md | 366745 | 18ffb779dbf6b984b55104ca78e1a6942a49dbfcfd419a42bc55f5581367d675 |
+| 02_Project_Baselines/KFCIS_Documentation_Update_Approved_Change_Register_v5.4_T-04.12_COMPLETED.md | 57317 | e03d12a42ab9a50901775213f26a89f191bd4c4def3b8ea8b130dd358c71ed8b |
 | 03_Task_Control/KFCIS_T-03.08_Backend_Development_Plan_v1.2_T-04.11_LOGGING_AUDIT_HEALTH_SYNC.md | 22876 | 4e682e86d5dbcefa507087ff34bfe22838ceacab1c5f0568442d4494976f9c74 |
-| 00_READ_FIRST/README_FIRST.md | 9507 | b920d74f09daf57f9946047f4a29de1d4050931c3f5ae7512a9456ab1da66ee3 |
-| 00_READ_FIRST/PACKAGE_FILE_INVENTORY_SHA256.md | 7722 | ff2d2cf37d564273f410b1c5abfa24afb184c03cd9c6ca3784ed62e079318290 |
+| 00_READ_FIRST/README_FIRST.md | 9822 | 881a9f906b8c93e529890ca95876fa9ecd1b678be02196531f3196c74469a473 |
+| 00_READ_FIRST/PACKAGE_FILE_INVENTORY_SHA256.md | 7722 | 6e8783449af934d58b7e14a07302f6bae260667f9221ac9042326ed5afc0bdef |
 <!-- T0412_REFERENCE_HASHES_END -->
 
 ## Validasi workbook dan perubahan pengguna
@@ -57,10 +57,16 @@ Dari mobile/ pada source yang akan dipush:
 ## Git dan artefak review
 
 <!-- T0412_GIT_STATE_START -->
-Branch feature/t-04-12-flutter-project-initialization dibuat dari develop 5cdc62694deebb57d830be760bb27790b56b83cd. Pada penyusunan awal catatan ini commit/push belum dilakukan; bukti hash remote akan difinalisasi sesudah tindakan aktual. Tidak membuat PR atau merge.
+Source T-04.12 eca8693b6f2abeb2d5a5c7f453e5bd076249ea43 (feat: complete accepted T-04.12 Flutter foundation) berhasil di-commit dan dipush pada branch feature/t-04-12-flutter-project-initialization. Pemeriksaan sesudah push membuktikan HEAD source sama dengan hash remote saat itu. Base develop tetap 5cdc62694deebb57d830be760bb27790b56b83cd. Finalisasi catatan push/hash reference diserahkan sebagai commit dokumentasi sesudah source commit; periksa HEAD remote aktual saat melanjutkan. PR T-04.12 belum dibuat dan belum merged oleh pekerjaan ini. File kickoff Owner tetap untracked dan tidak ditimpa.
 <!-- T0412_GIT_STATE_END -->
 
 Deskripsi PR: docs/decisions/2026-12-27-t-04-12-pull-request-description.md.
 Prompt read-only T-04.13: docs/decisions/2026-12-27-t-04-13-new-chat-kickoff-prompt.md.
 
 Commit hanya mencakup fondasi dan dokumen penutupan yang diotorisasi. File kickoff lama milik Owner docs/project/2026-12-27-t-04-12-kickoff-prompt.md tetap utuh, hash b9bb742aa215df0b2762e29298f1a0f06c0cdd3c5f8cc92a23d41b576587b0ed, dan tidak disertakan staging. APK/screenshot/LCOV/build/cache/local.properties/IDE/signing material tetap ignored. Tidak mengubah remotes/GitHub settings, Production, atau menjalankan implementasi T-04.13.
+
+## Finalisasi bukti push
+
+Source commit eca8693b6f2abeb2d5a5c7f453e5bd076249ea43 memuat 42 file yang diotorisasi (2164 insertions, 1 deletion). Push pertama berhasil dan hash HEAD source cocok dengan remote. Handover/Manifest/Register serta README_FIRST/inventory kemudian difinalisasi untuk mencatat fakta ini. Tabel di atas memuat hash final yang dibaca kembali setelah finalisasi; baseline lama dan workbook REV36 aktual tetap utuh.
+
+Commit dokumentasi sesudah source hanya memuat finalisasi evidence/hash dan prompt, tanpa source/test/config/dependency baru. Tidak mengklaim hash commit dokumentasi di dalam dirinya sendiri; tip branch/remote diverifikasi sesudah push dan dilaporkan pada handover pengguna. Sisa untracked hanya file kickoff Owner yang sengaja dipertahankan.
