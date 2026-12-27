@@ -43,6 +43,10 @@ Struktur direktori dan pembagian tanggung jawab mengikuti spesifikasi workspace 
 
 Konfigurasi startup dan pengujian Go API dijelaskan di [README backend](backend/README.md).
 
+Fondasi Android Development/debug, konfigurasi flavor dan pengujian Flutter
+dijelaskan di [README mobile](mobile/README.md). Penerimaan T-04.12 terbatas pada
+fondasi aplikasi; design system dan fitur anggota mengikuti task berikutnya.
+
 ## 4. Branch Strategy
 
 Repository menggunakan strategi GitFlow dengan branch utama:
@@ -89,4 +93,5 @@ Dokumen spesifikasi pada masing-masing domain tetap menjadi acuan untuk implemen
 
 README ini merupakan dokumentasi pengantar repository. README tidak menggantikan Project Scope Document, PRD, FRD, spesifikasi teknis, `AGENTS.md`, `WORKFLOW.md`, atau `CODING_STANDARDS.md`.
 
-Petunjuk instalasi, konfigurasi, menjalankan aplikasi, dan testing untuk setiap komponen akan dijelaskan pada dokumentasi komponen terkait.
+Petunjuk setup, konfigurasi, menjalankan aplikasi dan testing tersedia pada README
+backend dan mobile. Keputusan serta batas bukti penerimaan mengikuti dokumen task.
