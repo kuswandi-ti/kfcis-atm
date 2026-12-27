@@ -210,6 +210,9 @@ func DevelopmentAuthenticationHandler(a *App, requestTimeout time.Duration) (htt
 	operations[OperationValidatePasswordReset] = validateResetHandler
 	operations[OperationCompletePasswordReset] = completeResetHandler
 	operations[OperationGetPasswordResetStatus] = resetStatusHandler
+	if err := protectDevelopmentBearerOperations(operations, validate); err != nil {
+		return nil, err
+	}
 	mux, err := NewAuthenticationRouter(operations)
 	if err != nil {
 		return nil, err

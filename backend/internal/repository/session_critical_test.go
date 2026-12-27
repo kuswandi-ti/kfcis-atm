@@ -305,6 +305,39 @@ func TestCreateLoginSecurityAndDeviceLimit(t *testing.T) {
 	}
 }
 
+func TestCreateLoginLocksAfterThirdWrongPasswordForOneHour(t *testing.T) {
+	now := time.Date(2026, 12, 27, 1, 2, 3, 0, time.UTC)
+	for prior, wantLock := range []bool{false, false, true} {
+		state := &criticalSessionState{rows: [][]driver.Value{{"synthetic", "hash", int64(1), now, now, int64(prior), nil, int64(1), false}}}
+		db := sql.OpenDB(criticalSessionConnector{state: state})
+		repo, err := NewSessionRepository(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		session := domain.NewLoginSession{DeviceID: "device", SessionID: "session", Device: domain.LoginDevice{Identifier: "identifier"}, Tokens: domain.SessionTokenHashes{RefreshID: "refresh", AccessExpiresAt: now.Add(time.Minute), RefreshExpiresAt: now.Add(time.Hour)}}
+		err = repo.CreateLogin(correlatedTestContext(), "synthetic", session, now, func(string, uint16) (bool, string, uint16, error) { return false, "", 0, nil })
+		if !errors.Is(err, domain.ErrInvalidCredentials) || len(state.execArgs) == 0 {
+			t.Fatalf("attempt %d: error=%v statements=%d", prior+1, err, len(state.execArgs))
+		}
+		args := state.execArgs[0]
+		if got := args[0].Value; got != int64(prior+1) {
+			t.Fatalf("attempt %d: persisted count=%v", prior+1, got)
+		}
+		lockValue := args[1].Value
+		if wantLock {
+			lockUntil, ok := lockValue.(time.Time)
+			if !ok || !lockUntil.Equal(now.Add(time.Hour)) {
+				t.Fatalf("third attempt lock-until=%v", lockValue)
+			}
+		} else if lockValue != nil {
+			t.Fatalf("attempt %d unexpectedly locked: %v", prior+1, lockValue)
+		}
+		if closeErr := db.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+	}
+}
+
 func TestReadDevicesEnforcesOwnershipAndMemberStatus(t *testing.T) {
 	now := time.Now().UTC()
 	for _, tc := range []struct {
